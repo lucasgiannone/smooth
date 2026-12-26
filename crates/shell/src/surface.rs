@@ -1,6 +1,6 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
-use crate::state::{Field, State, What};
+use crate::state::{Field, Pill, State, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, zoom};
@@ -8,7 +8,7 @@ use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
-use smooth_core::config::Edge;
+use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Spring};
 use std::collections::{BTreeMap, HashMap};
@@ -771,6 +771,11 @@ pub struct Surface {
     pub rect: Rect,
 }
 
+/// The bar is lighter than what opens from it. A notification comes over anything, and has to be readable there.
+fn airy(st: &State, what: &What) -> bool {
+    matches!(what, What::Island(i) if *i != Island::Pill || st.pill() != Pill::Toast)
+}
+
 impl Surface {
     /// `anchor`: the point that stays while the glass grows.
     pub fn new(cx: &Cx, style: &GlassStyle, overlay: (f32, f32), what: &What, r: Rect, anchor: (f32, f32)) -> Result<Surface> {
@@ -779,6 +784,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
+        glass.airy(airy(cx.st, what), Duration::ZERO)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -797,6 +803,7 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
+        self.glass.airy(airy(cx.st, what), cx.motion.content_in())?;
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -840,6 +847,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
+        self.glass.airy(airy(cx.st, &self.what), Duration::ZERO)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

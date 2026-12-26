@@ -232,7 +232,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx.quiet),
         Island::Apps => return apps(f, st, ctx),
         Island::Status => {
             f.gap(6.0);
@@ -507,7 +507,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (PILL_H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, quiet: bool) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -620,6 +620,10 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), 13.5, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), 12.5, 400, c.dim);
             });
+            if quiet {
+                f.gap(18.0);
+                return;
+            }
             f.gap(8.0);
             f.add(30.0, |ui, r| {
                 ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));

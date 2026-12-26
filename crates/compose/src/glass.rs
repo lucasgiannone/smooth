@@ -34,6 +34,8 @@ pub enum Backdrop {
     Live,
     /// The wallpaper, blurred once. Placed at the origin of the overlay.
     Wallpaper(CompositionBrush),
+    /// Nothing at all behind the bar, only a colour. What opens from it is nearly opaque, or nobody could read it.
+    Clear,
     Solid,
 }
 
@@ -101,6 +103,8 @@ pub struct Glass {
     anchor: Cell<(f32, f32)>,
     values: RefCell<[Animated; 5]>,
     visible: Cell<bool>,
+    airy: Cell<Option<bool>>,
+    clear: Cell<bool>,
     pressed: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
@@ -177,6 +181,8 @@ impl Glass {
             anchor: Cell::new((0.0, 0.0)),
             values: RefCell::new([Animated::new(0.0); 5]),
             visible: Cell::new(false),
+            airy: Cell::new(None),
+            clear: Cell::new(false),
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
@@ -217,6 +223,7 @@ impl Glass {
                 }
             }
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
+            Backdrop::Clear => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid.alpha(0.9)))?)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -240,11 +247,16 @@ impl Glass {
             self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
             self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
         }
+        let clear = matches!(s.backdrop, Backdrop::Clear);
+        // The next `airy` sets everything again.
+        self.clear.set(clear);
+        self.airy.set(None);
+        let color = |t: Color| if clear { p.accent.mix(if p.dark { Color::BLACK } else { Color::WHITE }, 0.72).alpha(t.a) } else { t };
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
-        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
+        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(color(p.tint.0)))?)?;
+        tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(color(p.tint.1)))?)?;
         self.tint.SetBrush(&tint)?;
 
         let rim = c.CreateLinearGradientBrush()?;
@@ -258,6 +270,20 @@ impl Glass {
         let r = s.shadow_reach;
         self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * 0.18).round())))?)?;
         self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+    }
+
+    /// Lighter: less colour, line and shadow. The blur stays. Clear glass keeps its colour, but has nothing behind it and
+    /// no shadow, which would show through.
+    pub fn airy(&self, on: bool, time: Duration) -> Result<()> {
+        if self.airy.replace(Some(on)) == Some(on) {
+            return Ok(());
+        }
+        let to = |k: f32| if on { k } else { 1.0 };
+        let clear = self.clear.get();
+        fade(&self.backdrop, None, to(if clear { 0.0 } else { 1.0 }), time, Duration::ZERO)?;
+        fade(&self.tint, None, to(if clear { 1.0 } else { 0.55 }), time, Duration::ZERO)?;
+        fade(&self.rim, None, to(0.6), time, Duration::ZERO)?;
+        fade(&self.shadow, None, to(if clear { 0.0 } else { 0.35 }), time, Duration::ZERO)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {

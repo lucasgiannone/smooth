@@ -186,6 +186,8 @@ pub struct Ctx {
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
+    /// The notification in the pill is only to look at, so it has nothing to press.
+    pub quiet: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
