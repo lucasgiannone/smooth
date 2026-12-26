@@ -773,9 +773,15 @@ pub struct Surface {
     pub rect: Rect,
 }
 
-/// The bar is lighter than what opens from it. A notification comes over anything, and has to be readable there.
-fn airy(st: &State, what: &What) -> bool {
-    matches!(what, What::Island(i) if *i != Island::Pill || st.pill() != Pill::Toast)
+/// The bar is the lightest, and what opens from it not much heavier. A notification comes over anything and has to be
+/// readable there, and menus lie on other glass.
+fn body(st: &State, what: &What) -> f32 {
+    match what {
+        What::Island(Island::Pill) if st.pill() == Pill::Toast => 1.0,
+        What::Island(_) => 0.0,
+        What::Menu(_) | What::Tip(_) | What::Carried(_) => 1.0,
+        _ => 0.5,
+    }
 }
 
 impl Surface {
@@ -786,7 +792,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
-        glass.airy(airy(cx.st, what), Duration::ZERO)?;
+        glass.body(body(cx.st, what), Duration::ZERO)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -805,7 +811,7 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
-        self.glass.airy(airy(cx.st, what), cx.motion.content_in())?;
+        self.glass.body(body(cx.st, what), cx.motion.content_in())?;
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -849,7 +855,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
-        self.glass.airy(airy(cx.st, &self.what), Duration::ZERO)?;
+        self.glass.body(body(cx.st, &self.what), Duration::ZERO)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }
