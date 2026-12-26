@@ -304,11 +304,6 @@ impl Overlay {
         self.ctx.quiet = self.lets_through(st);
         let grown = panel.as_ref().and_then(|p| Some((grows_from(&p.what)?, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
-        if self.alone {
-            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
-                p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
-            }
-        }
         if let Some((i, x)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;
@@ -690,9 +685,8 @@ impl Overlay {
             return;
         }
         if side.shows(Island::Pill) {
-            let alone = side == Side::Pill;
-            self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
-            self.alone = alone;
+            self.unseen |= !was.shows(Island::Pill);
+            self.alone = side == Side::Pill;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if side == Side::Gone {

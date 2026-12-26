@@ -289,8 +289,10 @@ impl Page {
         let p = px(at, k);
         if (p.w, p.h) != (self.size.w, self.size.h) {
             self.size = p;
-            glass.pin(&self.root, p.w, p.h)?;
-            glass.pin(&self.above, p.w, p.h)?;
+            // The button of a notification comes and goes at its right end, and the words must not jump for it.
+            let left = matches!(w, What::Island(Island::Pill)) && cx.st.pill() == Pill::Toast;
+            glass.pin(&self.root, p.w, p.h, left)?;
+            glass.pin(&self.above, p.w, p.h, left)?;
             // These are as large as the page.
             for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
                 self.drop_part(&f.visual);
@@ -820,8 +822,8 @@ impl Surface {
                 f.go(at, 12.0 * cx.scale, None, Duration::ZERO)?;
                 next.root.Children()?.InsertAtTop(&f.visual)?;
                 next.size = px(r, cx.scale);
-                self.glass.pin(&next.root, next.size.w, next.size.h)?;
-                self.glass.pin(&next.above, next.size.w, next.size.h)?;
+                self.glass.pin(&next.root, next.size.w, next.size.h, false)?;
+                self.glass.pin(&next.above, next.size.w, next.size.h, false)?;
                 next.ring = Some(f);
             }
             next.paint(cx, &self.glass, what, r, false)?;

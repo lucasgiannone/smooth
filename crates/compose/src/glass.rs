@@ -299,9 +299,11 @@ impl Glass {
 
     /// Tie content of size `w`×`h` to the resting point: while the glass grows from its bottom
     /// edge the content stays on that edge and is only uncovered.
-    pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32) -> Result<()> {
+    /// With `left` it stays on the left edge instead, wherever that is on the way.
+    pub fn pin(&self, v: &ContainerVisual, w: f32, h: f32, left: bool) -> Result<()> {
         v.SetSize(Vector2 { X: w, Y: h })?;
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {w} * g.ax, g.py - {h} * g.ay, 0)")))?;
+        let wide = if left { "g.w".to_string() } else { w.to_string() };
+        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(g.px - {wide} * g.ax, g.py - {h} * g.ay, 0)")))?;
         x.SetReferenceParameter(h!("g"), &self.props)?;
         v.StartAnimation(h!("Offset"), &x)
     }
