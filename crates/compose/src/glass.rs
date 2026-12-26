@@ -27,6 +27,11 @@ pub fn span(d: Duration) -> TimeSpan {
     TimeSpan { Duration: (d.as_nanos() / 100) as i64 }
 }
 
+/// The colour of clear glass: a dark grey (#191919) or nearly white, whatever the accent is.
+fn plain(p: &Palette) -> Color {
+    Color::BLACK.mix(Color::WHITE, if p.dark { 25.0 / 255.0 } else { 0.96 })
+}
+
 /// How the glass is made; shared by all pieces on one screen.
 #[derive(Clone)]
 pub enum Backdrop {
@@ -223,7 +228,7 @@ impl Glass {
                 }
             }
             Backdrop::Wallpaper(b) => self.backdrop.SetBrush(b)?,
-            Backdrop::Clear => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid.alpha(0.9)))?)?,
+            Backdrop::Clear => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(plain(p).alpha(0.9)))?)?,
             Backdrop::Solid => self.backdrop.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.solid))?)?,
         }
         if let Some(f) = &*self.frost.borrow() {
@@ -251,7 +256,7 @@ impl Glass {
         // The next `airy` sets everything again.
         self.clear.set(clear);
         self.airy.set(None);
-        let color = |t: Color| if clear { p.accent.mix(if p.dark { Color::BLACK } else { Color::WHITE }, 0.72).alpha(t.a) } else { t };
+        let color = |t: Color| if clear { plain(p).alpha(t.a) } else { t };
         let tint = c.CreateLinearGradientBrush()?;
         tint.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
         tint.SetEndPoint(Vector2 { X: 0.0, Y: 1.0 })?;
