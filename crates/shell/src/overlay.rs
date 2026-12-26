@@ -82,6 +82,8 @@ pub struct Scene {
 }
 /// How much is left of a notification that is only there to be looked at.
 const FAINT: f32 = 0.8;
+/// How bright the edge of the screen gets where the pointer calls the bar.
+const GLOW: f32 = 0.07;
 
 impl Side {
     pub fn of(s: Scene) -> Side {
@@ -192,8 +194,7 @@ impl Overlay {
         let root = c.CreateContainerVisual()?;
         target.SetRoot(&root)?;
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
-        let glow = st.pal.accent;
-        let touch = Touch::new(gfx, (620.0 * scale, 150.0 * scale), glow.alpha(0.14))?;
+        let touch = Touch::new(gfx, (300.0 * scale, 56.0 * scale), st.pal.accent.alpha(GLOW))?;
         root.Children()?.InsertAtTop(&touch.visual)?;
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
@@ -264,6 +265,7 @@ impl Overlay {
             None if st.cfg.look.glass == smooth_core::config::Glass::Clear => Backdrop::Clear,
             None => Backdrop::Live,
         };
+        self.touch.color(&self.gfx, st.pal.accent.alpha(GLOW))?;
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.tip, &mut self.cargo].into_iter().flatten()) {

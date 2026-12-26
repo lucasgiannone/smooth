@@ -253,6 +253,9 @@ impl Touch {
         visual.SetOpacity(0.0)?;
         Ok(Touch { visual, size })
     }
+    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
+        self.visual.SetBrush(&light(&gfx.compositor, col)?)
+    }
     /// Light up around a point and go out again.
     pub fn at(&self, x: f32, y: f32, time: Duration) -> Result<()> {
         if time.is_zero() {
