@@ -132,6 +132,10 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// Does the glass of what is open stay for what comes next?
+fn keeps(old: &What, new: &What) -> bool {
+    (*old == What::Switcher) == (*new == What::Switcher)
+}
 /// The windows on their way to the switcher, in it, or on their way back.
 struct View {
     list: Vec<Flyer>,
@@ -296,7 +300,7 @@ impl Overlay {
     }
 
     /// What lies behind the windows when they are all shown.
-    pub fn paper(&mut self, picture: &Bitmap) {
+    pub fn paper(&mut self, st: &State, picture: &Bitmap) {
         let old = self.cover.take();
         let made = Cover::new(&self.gfx, (self.m.w as f32, self.m.h as f32), picture).and_then(|c| {
             self.root.Children()?.InsertAtBottom(c.visual())?;
@@ -307,7 +311,7 @@ impl Overlay {
         }
         self.cover = made.ok();
         if let (Some(c), true) = (&self.cover, self.view.as_ref().is_some_and(|v| v.until.is_none())) {
-            let _ = c.show(0.0, Duration::ZERO, Duration::ZERO);
+            let _ = c.show(st.cfg.overview.dim as f32 / 100.0, Duration::ZERO, Duration::ZERO);
         }
     }
 
@@ -422,6 +426,10 @@ impl Overlay {
         };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
+            if let Some(s) = slot.take_if(|s| want.as_ref().is_some_and(|p| !keeps(&s.what, &p.what))) {
+                s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                self.leaving.push((s, None));
+            }
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
@@ -969,6 +977,13 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_of_all_windows_never_borrows_glass() {
+        let page = |p| What::Settings(p);
+        assert!(keeps(&page(Page::Keys), &page(Page::Look)) && keeps(&What::Switcher, &What::Switcher));
+        assert!(!keeps(&page(Page::Keys), &What::Switcher) && !keeps(&What::Switcher, &page(Page::Keys)));
+    }
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
         let away = Scene { away: true, ..Default::default() };

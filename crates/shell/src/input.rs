@@ -64,6 +64,17 @@ pub enum Hold {
 fn on_release(hold: Hold) -> bool {
     hold == Hold::Alt
 }
+/// The window above or below the chosen one. The first `windows` places are theirs, after that come buttons.
+fn next_row(places: &[Rect], windows: usize, selected: usize, dy: f32) -> Option<usize> {
+    let here = places.get(selected)?;
+    let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
+    let rows = places.iter().take(windows).enumerate().filter(|(_, r)| (r.y - here.y) * dy > 1.0);
+    rows.min_by(|a, b| d(a.1).total_cmp(&d(b.1))).map(|r| r.0)
+}
+/// Who gets the keyboard back: whoever had it, or else the first window that can be seen.
+pub fn back_to(before: isize, wins: &[wins::Win]) -> Option<isize> {
+    wins.iter().find(|w| w.hwnd == before).or_else(|| wins.iter().find(|w| !w.minimized)).map(|w| w.hwnd)
+}
 /// `list` after some windows went and others came. The choice stays on its window, or on what took its place.
 fn sync(list: &[isize], now: &[isize], selected: usize) -> (Vec<isize>, usize) {
     let mut out: Vec<isize> = list.iter().filter(|h| now.contains(h)).copied().collect();
@@ -1061,7 +1072,7 @@ impl App {
     /// Go to the chosen window.
     pub fn pick_window(&mut self) {
         let to = self.st.switch.get(self.st.selected).copied();
-        self.end_switch(false);
+        self.end_switch(to.is_none());
         if let Some(h) = to {
             self.st.switch_to = Some(h);
             wins::activate(h);
@@ -1093,6 +1104,7 @@ impl App {
         self.st.switch.clear();
         self.switch_all.clear();
         self.closing.clear();
+        self.hold = Hold::Alt;
     }
     /// Windows were opened or closed while all are shown.
     pub fn sync_switch(&mut self) {
@@ -1205,12 +1217,8 @@ impl App {
     fn go_switcher(&mut self, dy: f32) {
         let Some((n, slot)) = self.front() else { return };
         let Some(s) = self.screens[n].surface(slot) else { return };
-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
-            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
-            d(&a.1.r).total_cmp(&d(&b.1.r))
-        });
-        if let Some((i, _)) = best {
+        let spots: Vec<Rect> = s.page.out.spots.iter().map(|s| s.r).collect();
+        if let Some(i) = next_row(&spots, self.st.switch.len(), self.st.selected, dy) {
             self.st.selected = i;
             self.dirty |= topic::VIEW;
         }
@@ -1331,6 +1339,24 @@ mod tests {
         assert_eq!(sync(&[1, 2, 3], &[1, 2], 2), (vec![1, 2], 1), "or on the last one");
         assert_eq!(sync(&[1, 2, 3], &[4, 3, 2, 1], 2), (vec![1, 2, 3, 4], 2), "new ones go to the end");
         assert_eq!(sync(&[1], &[], 0), (vec![], 0));
+    }
+
+    #[test]
+    fn down_goes_to_a_window_and_never_to_a_button() {
+        let tile = |x, y| rect(x, y, 200.0, 150.0);
+        let close = rect(170.0, 5.0, 22.0, 22.0);
+        let two = [tile(0.0, 0.0), tile(220.0, 0.0), tile(110.0, 170.0), close];
+        assert_eq!((next_row(&two, 3, 0, 1.0), next_row(&two, 3, 2, -1.0)), (Some(2), Some(0)));
+        assert_eq!(next_row(&[tile(0.0, 0.0), close], 1, 0, 1.0), None);
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_a_window_that_is_there() {
+        let win = |hwnd, minimized| wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor: 1 };
+        let list = [win(1, true), win(2, false), win(3, false)];
+        assert_eq!(back_to(3, &list), Some(3));
+        assert_eq!(back_to(9, &list), Some(2), "it was closed");
+        assert_eq!(back_to(9, &[win(1, true)]), None);
     }
 
     #[test]

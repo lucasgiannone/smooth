@@ -207,6 +207,8 @@ pub struct App {
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
     pub hold: Hold,
+    /// The desktop picture when we last looked.
+    picture: Option<os::wallpaper::Picture>,
     /// Windows that were asked to close from there, and since when.
     pub closing: Vec<(isize, Instant)>,
     pub corner: Corner,
@@ -310,6 +312,7 @@ impl App {
             starting: vec![],
             switch_all: vec![],
             hold: Hold::Alt,
+            picture: None,
             closing: vec![],
             corner: Corner::default(),
             feeling: false,
@@ -531,6 +534,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.look_at_wallpaper();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Second => {
@@ -1072,7 +1076,7 @@ impl App {
                 for (id, p) in v {
                     let b = Bitmap::new(p.w, p.h, p.bgra);
                     if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
-                        s.paper(&b);
+                        s.paper(&self.st, &b);
                     }
                 }
             }
@@ -1130,6 +1134,14 @@ impl App {
         }
         self.dirty = topic::ALL;
     }
+    /// Programs that change it with the time of day tell nobody.
+    fn look_at_wallpaper(&mut self) {
+        let Some(m) = self.screens.first().map(|s| &s.m) else { return };
+        let now = Some(os::wallpaper::current(m.x + m.w / 2, m.y + m.h / 2));
+        if std::mem::replace(&mut self.picture, now.clone()) != now {
+            self.wallpaper();
+        }
+    }
     pub fn wallpaper(&self) {
         let all: Vec<_> = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
         if self.st.cfg.general.alt_tab || self.st.cfg.overview.corner {
@@ -1182,6 +1194,7 @@ impl App {
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
     pub fn start_over(&mut self) {
+        self.forget_switch();
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
         self.grab = crate::input::Grab::None;
         self.gfx.recover();
@@ -1623,8 +1636,11 @@ impl App {
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
         let mine = wins::foreground();
-        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) && wins::exists(self.before) {
-            wins::activate(self.before);
+        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
+            let to = if wins::exists(self.before) { Some(self.before) } else { crate::input::back_to(self.before, &self.st.wins).filter(|h| wins::exists(*h)) };
+            if let Some(h) = to {
+                wins::activate(h);
+            }
         }
         self.before = 0;
     }
