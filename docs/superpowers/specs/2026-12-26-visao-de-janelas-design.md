@@ -1,4 +1,4 @@
-# Visão de janelas: Alt+Tab, Win+Tab e canto superior esquerdo
+# Visão de janelas: Alt+Tab e canto superior esquerdo
 
 Data: 26/12/2026. Estado: aguardando aprovação do Lucas.
 
@@ -12,13 +12,15 @@ Windows, para poder ser customizado. O gesto do canto vem do Ubuntu (GNOME).
 
 ## Objetivos
 
-- `Alt+Tab`, `Win+Tab` e o canto superior esquerdo abrem a mesma tela.
+- O `Alt+Tab` do Smooth ganha essa tela. O canto superior esquerdo abre a mesma, como se o
+  `Alt+Tab` ficasse pressionado.
 - O fundo vira o papel de parede, e cada janela desliza e encolhe do lugar real até o lugar na seleção.
 - Ao escolher, o caminho inverso: as janelas voltam ao lugar, com a escolhida na frente.
 - Tamanho, espaçamento, fundo e velocidade ajustáveis nas configurações.
 
 ## Fora do escopo
 
+- `Win+Tab`: continua com o Windows, sem nenhuma mudança (decisão do Lucas).
 - Áreas de trabalho virtuais: o Lucas não usa. Nada de faixa, criar, trocar ou mover entre elas.
   `Win+Ctrl+setas` e `Win+Ctrl+D` continuam com o Windows.
 - Outros cantos e outras ações no canto.
@@ -64,18 +66,18 @@ Windows, para poder ser customizado. O gesto do canto vem do Ubuntu (GNOME).
 - Interromper no meio (soltar o Alt durante a abertura) inverte o movimento a partir de onde ele está.
 - Com os efeitos de animação do Windows desligados, tudo aparece direto.
 
-### Os três jeitos de abrir
+### Os dois jeitos de abrir
 
-| | `Alt+Tab` | `Win+Tab` | Canto |
-|---|---|---|---|
-| Fica aberta | enquanto o Alt está preso | até escolher ou cancelar | até escolher ou cancelar |
-| Seleção inicial | a janela anterior | a janela anterior (minha escolha) | a janela anterior (minha escolha) |
-| Repetir | próxima janela (Shift: anterior) | fecha | fecha, depois de sair do canto |
+| | `Alt+Tab` | Canto |
+|---|---|---|
+| Fica aberta | enquanto o Alt está preso | até escolher ou cancelar |
+| Seleção inicial | a janela anterior | a janela anterior (minha escolha) |
+| Repetir | próxima janela (Shift: anterior) | fecha, depois de sair do canto |
 
 - Toque rápido de `Alt+Tab`: troca direto, sem mostrar nada, com a espera de 90 ms de hoje.
 - Misturando (minha escolha): o jeito como abriu decide como fecha. `Alt+Tab` numa tela que fica aberta
-  só avança a seleção, e soltar o Alt não escolhe. Com o Alt preso, `Win+Tab` e o canto não fazem nada.
-- Nos três: setas, `Enter`, `Esc`, `1`–`9`, `Delete` fecha a janela selecionada, digitar filtra.
+  só avança a seleção, e soltar o Alt não escolhe. Com o Alt preso, o canto não faz nada.
+- Nos dois: setas, `Enter`, `Esc`, `1`–`9`, `Delete` fecha a janela selecionada, digitar filtra.
 - Mouse: clicar escolhe; clicar no vazio cancela; um X aparece ao passar por cima e fecha a janela
   (minha escolha, como no Win+Tab).
 - Fechar pela tela: a miniatura só sai quando a janela realmente fecha. Se o programa perguntar algo,
@@ -96,7 +98,6 @@ Windows, para poder ser customizado. O gesto do canto vem do Ubuntu (GNOME).
 | Opção | Valores | Padrão |
 |---|---|---|
 | `Alt+Tab` | já existe | ligado |
-| `Win+Tab` | ligado, desligado (devolve ao Windows) | ligado |
 | Canto superior esquerdo | ligado, desligado | ligado |
 | Força do canto | leve, normal, firme | normal |
 | Tamanho das miniaturas | pequeno, normal, grande | normal |
@@ -115,8 +116,6 @@ Os padrões são minha escolha. Mudar uma opção vale na próxima abertura, sem
   Já é assim com o Alt+Tab.
 - Durante jogos o Smooth solta todas as teclas, como hoje.
 - `SMOOTH_TEST=1` continua sem tomar o foco nem reagir ao canto.
-- `docs/DESIGN.md` lista substituir o Win+Tab como não objetivo: atualizar esse trecho (só as áreas
-  de trabalho virtuais continuam de fora).
 
 ## Ordem
 
@@ -124,14 +123,14 @@ Os padrões são minha escolha. Mudar uma opção vale na próxima abertura, sem
    quadros perdidos visíveis com 5 e 10 (minha escolha). Se não passar, voltar ao Lucas antes de seguir.
    Com 20, mostrar o resultado a ele de qualquer forma.
 2. `Alt+Tab` com a tela nova e as opções de aparência. Instalar, e o Lucas usa e ajusta.
-3. `Win+Tab` e o canto, com as opções deles, só depois que ele achar o Alt+Tab redondo.
+3. O canto, com as opções dele, só depois que ele achar o Alt+Tab redondo.
 
 ## Pronto quando
 
 - Abrir e fechar não pisca, e nenhuma janela real muda de lugar ou tamanho.
 - O toque rápido de `Alt+Tab` continua como hoje.
 - Vídeo em tela cheia e jogo: o canto não faz nada.
-- Desligar `Win+Tab` devolve o do Windows na hora.
+- O `Win+Tab` do Windows abre como sempre.
 - Testes automáticos cobrem o arranjo das miniaturas, a máquina de teclas e a regra do canto.
 
 ## Fica com quem constrói
