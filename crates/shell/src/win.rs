@@ -181,8 +181,10 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_INPUT => {
                 let (mut r, mut size) = (RAWINPUT::default(), size_of::<RAWINPUT>() as u32);
                 let got = GetRawInputData(HRAWINPUT(l.0 as _), RID_INPUT, Some(&mut r as *mut _ as _), &mut size, size_of::<RAWINPUTHEADER>() as u32);
-                if got != u32::MAX && r.header.dwType == RIM_TYPEMOUSE.0 && r.data.mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 == 0 {
-                    push(Ev::Nudge(r.data.mouse.lLastX, r.data.mouse.lLastY));
+                if got != u32::MAX && r.header.dwType == RIM_TYPEMOUSE.0 {
+                    // A pen says where it is, not how far it went: that never pushes, but may leave.
+                    let k = (r.data.mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 == 0) as i32;
+                    push(Ev::Nudge(r.data.mouse.lLastX * k, r.data.mouse.lLastY * k));
                 }
                 return DefWindowProcW(h, m, w, l);
             }
