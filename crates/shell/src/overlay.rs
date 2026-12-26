@@ -145,7 +145,7 @@ struct View {
 /// The part of the corner that listens, in pixels.
 const CORNER: i32 = 2;
 /// How long the wallpaper takes to cover the windows, and to uncover them.
-const COVER: Duration = Duration::from_millis(90);
+const COVER: Duration = Duration::from_millis(60);
 
 pub struct Overlay {
     pub m: Monitor,
@@ -445,9 +445,7 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    // The titles are there when the windows get to them.
-                    let time = if p.what == What::Switcher { motion.popover() * 2 } else { motion.popover() };
-                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
+                    s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover())?;
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
@@ -557,10 +555,10 @@ impl Overlay {
             }
             self.thumbs_at = None;
             // The pictures first: when the wallpaper covers the windows they have to be there.
-            self.thumbs.fly(&list, motion.panel());
+            self.thumbs.fly(&list, motion.gather());
             if let (true, Some(c)) = (fresh, &self.cover) {
                 let quick = if motion.reduced { Duration::ZERO } else { COVER };
-                let _ = c.show(st.cfg.overview.dim as f32 / 100.0, quick, motion.popover() * 2);
+                let _ = c.show(st.cfg.overview.dim as f32 / 100.0, quick, motion.popover());
             }
             self.view = Some(View { list, until: None });
             return true;
@@ -568,7 +566,7 @@ impl Overlay {
         let Some(v) = &mut self.view else { return false };
         if v.until.is_none() {
             let now = Instant::now();
-            let landed = self.thumbs.back(st.switch_to, motion.sink());
+            let landed = self.thumbs.back(st.switch_to, motion.scatter());
             let time = landed - now;
             if let Some(c) = &self.cover {
                 let _ = c.hide(time, COVER);

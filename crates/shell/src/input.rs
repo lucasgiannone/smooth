@@ -121,6 +121,10 @@ impl App {
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
+        // All windows at once take the whole screen, so the pointer is over us everywhere.
+        if self.panel() == Some(&What::Switcher) || !self.at_edge(&self.screens[n]) {
+            return;
+        }
         let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
         self.screens[n].touched(&self.st, self.motion, x);
         self.after(Tick::Reveal, 30);

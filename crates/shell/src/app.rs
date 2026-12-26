@@ -594,6 +594,7 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Reveal if self.panel() == Some(&What::Switcher) => {}
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);

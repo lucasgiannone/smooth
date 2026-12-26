@@ -164,6 +164,13 @@ impl Motion {
     pub fn panel(&self) -> Option<Spring> {
         self.spring(15.0, 0.78)
     }
+    /// All windows leaving their places for the view of them, and going back.
+    pub fn gather(&self) -> Option<Spring> {
+        self.spring(28.0, 1.0)
+    }
+    pub fn scatter(&self) -> Option<Spring> {
+        self.spring(38.0, 1.0)
+    }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
         self.spring(19.0, 1.0)
