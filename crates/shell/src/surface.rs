@@ -773,13 +773,20 @@ pub struct Surface {
     pub rect: Rect,
 }
 
-/// The bar is the lightest, and what opens from it not much heavier. A notification comes over anything and has to be
-/// readable there, and menus lie on other glass.
-fn body(st: &State, what: &What) -> f32 {
+/// The bar is the lightest, tooltips too, and what opens from it not much heavier. A notification that lets clicks
+/// through is faint already and comes over anything, so it has all there is.
+/// Menus lie on text of ours, which must not mix with their own.
+fn body(cx: &Cx, what: &What) -> f32 {
     match what {
-        What::Island(Island::Pill) if st.pill() == Pill::Toast => 1.0,
-        What::Island(_) => 0.0,
-        What::Menu(_) | What::Tip(_) | What::Carried(_) => 1.0,
+        What::Island(Island::Pill) if cx.st.pill() == Pill::Toast => {
+            if cx.ctx.quiet {
+                1.0
+            } else {
+                0.5
+            }
+        }
+        What::Island(_) | What::Tip(_) => 0.0,
+        What::Menu(_) => 0.85,
         _ => 0.5,
     }
 }
@@ -792,7 +799,7 @@ impl Surface {
             glass.over()?;
         }
         glass.style(style, &cx.st.pal)?;
-        glass.body(body(cx.st, what), Duration::ZERO)?;
+        glass.body(body(cx, what), Duration::ZERO)?;
         glass.set_anchor(anchor.0, anchor.1)?;
         let mut s = Surface { what: what.clone(), key: views::key(cx.st, what), swapped: false, page: Page::new(cx, &glass)?, glass, old: vec![], rect: r };
         s.glass.move_to(s.shape(cx, r), None)?;
@@ -811,7 +818,7 @@ impl Surface {
             change = views::Change::Page;
         }
         self.what = what.clone();
-        self.glass.body(body(cx.st, what), cx.motion.content_in())?;
+        self.glass.body(body(cx, what), cx.motion.content_in())?;
         let sized = (px(r, cx.scale).w, px(r, cx.scale).h) != (self.page.size.w, self.page.size.h);
         if change == views::Change::Content {
             // The chrome is painted again where it stands; only the list cross-fades.
@@ -855,7 +862,7 @@ impl Surface {
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
         self.glass.style(style, &cx.st.pal)?;
-        self.glass.body(body(cx.st, &self.what), Duration::ZERO)?;
+        self.glass.body(body(cx, &self.what), Duration::ZERO)?;
         for (p, _) in self.old.drain(..) {
             p.remove(&self.glass);
         }

@@ -278,13 +278,13 @@ impl Glass {
     }
 
     /// How much there is of it: 1 is all, 0 the bar, with less colour, line and shadow. Clear glass keeps its colour and
-    /// has that much behind it; its shadow would show through, so only a full one has any.
+    /// has that much behind it, but never a shadow: that would show through.
     pub fn body(&self, k: f32, time: Duration) -> Result<()> {
         if self.body.replace(Some(k)) == Some(k) {
             return Ok(());
         }
         let (back, tint, rim, shadow) = match self.clear.get() {
-            true if k < 1.0 => (k, 1.0, 0.6, 0.0),
+            true => (k, 1.0, 0.6, 0.0),
             false if k == 0.0 => (1.0, 0.55, 0.6, 0.35),
             _ => (1.0, 1.0, 1.0, 1.0),
         };
