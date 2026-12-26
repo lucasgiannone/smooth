@@ -73,9 +73,13 @@ Windows, para poder ser customizado. O gesto do canto vem do Ubuntu (GNOME).
 | Repetir | próxima janela (Shift: anterior) | fecha | fecha, depois de sair do canto |
 
 - Toque rápido de `Alt+Tab`: troca direto, sem mostrar nada, com a espera de 90 ms de hoje.
+- Misturando (minha escolha): o jeito como abriu decide como fecha. `Alt+Tab` numa tela que fica aberta
+  só avança a seleção, e soltar o Alt não escolhe. Com o Alt preso, `Win+Tab` e o canto não fazem nada.
 - Nos três: setas, `Enter`, `Esc`, `1`–`9`, `Delete` fecha a janela selecionada, digitar filtra.
 - Mouse: clicar escolhe; clicar no vazio cancela; um X aparece ao passar por cima e fecha a janela
   (minha escolha, como no Win+Tab).
+- Fechar pela tela: a miniatura só sai quando a janela realmente fecha. Se o programa perguntar algo,
+  como salvar o arquivo, a tela fecha e traz essa janela para a frente (minha escolha).
 - Se uma janela abre ou fecha com a tela aberta, as outras se rearrumam deslizando.
 
 ### O canto
@@ -116,8 +120,9 @@ Os padrões são minha escolha. Mudar uma opção vale na próxima abertura, sem
 
 ## Ordem
 
-1. Medir a animação com 5, 10 e 20 janelas neste PC (2560x1080). Se engasgar, voltar ao Lucas com o
-   resultado antes de seguir.
+1. Medir a animação com 5, 10 e 20 janelas neste PC (2560x1080). Passa se não houver
+   quadros perdidos visíveis com 5 e 10 (minha escolha). Se não passar, voltar ao Lucas antes de seguir.
+   Com 20, mostrar o resultado a ele de qualquer forma.
 2. `Alt+Tab` com a tela nova e as opções de aparência. Instalar, e o Lucas usa e ajusta.
 3. `Win+Tab` e o canto, com as opções deles, só depois que ele achar o Alt+Tab redondo.
 
