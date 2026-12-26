@@ -304,6 +304,10 @@ pub fn close(h: isize) {
         let _ = PostMessageW(Some(hwnd(h)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0));
     }
 }
+/// It waits for an answer in a dialog of its own.
+pub fn blocked(h: isize) -> bool {
+    unsafe { !windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled(hwnd(h)).as_bool() }
+}
 pub fn hung(h: isize) -> bool {
     unsafe { IsHungAppWindow(hwnd(h)).as_bool() }
 }

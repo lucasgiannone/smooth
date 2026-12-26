@@ -61,6 +61,20 @@ choice!(
     /// The room between them.
     Gap { Normal, Tight, Wide }
 );
+choice!(
+    /// How hard the pointer has to push against the corner.
+    Push { Normal, Light, Firm }
+);
+impl Push {
+    /// In steps of the mouse.
+    pub fn needs(self) -> f32 {
+        match self {
+            Push::Light => 50.0,
+            Push::Normal => 100.0,
+            Push::Firm => 200.0,
+        }
+    }
+}
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -264,7 +278,7 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
-/// All windows at once: Alt+Tab.
+/// All windows at once: Alt+Tab, and the corner.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overview {
@@ -273,11 +287,14 @@ pub struct Overview {
     /// How much darker the wallpaper gets, in percent.
     pub dim: u32,
     pub speed: MotionSpeed,
+    /// Pushing the pointer into the top left corner opens it.
+    pub corner: bool,
+    pub push: Push,
 }
 
 impl Default for Overview {
     fn default() -> Self {
-        Self { tiles: Tiles::Normal, gap: Gap::Normal, dim: 30, speed: MotionSpeed::Normal }
+        Self { tiles: Tiles::Normal, gap: Gap::Normal, dim: 30, speed: MotionSpeed::Normal, corner: true, push: Push::Normal }
     }
 }
 impl Default for General {
@@ -466,6 +483,7 @@ mod tests {
     fn the_window_view_has_defaults_in_an_old_file() {
         let o = Config::parse("[general]\nalt_tab = false\n").overview;
         assert_eq!((o.tiles, o.gap, o.dim, o.speed), (Tiles::Normal, Gap::Normal, 30, MotionSpeed::Normal));
+        assert_eq!((o.corner, o.push), (true, Push::Normal));
         assert_eq!(Config::parse("[overview]\ndim = 400\n").overview.dim, 80);
     }
     #[test]

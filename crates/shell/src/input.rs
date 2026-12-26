@@ -52,6 +52,27 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+/// What keeps the view of all windows open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hold {
+    /// Until Alt is let go.
+    Alt,
+    /// Until something is chosen.
+    Open,
+}
+/// Does letting go of Alt choose?
+fn on_release(hold: Hold) -> bool {
+    hold == Hold::Alt
+}
+/// `list` after some windows went and others came. The choice stays on its window, or on what took its place.
+fn sync(list: &[isize], now: &[isize], selected: usize) -> (Vec<isize>, usize) {
+    let mut out: Vec<isize> = list.iter().filter(|h| now.contains(h)).copied().collect();
+    let before = list.iter().take(selected).filter(|h| now.contains(h)).count();
+    let selected = before.min(out.len().saturating_sub(1));
+    out.extend(now.iter().filter(|h| !list.contains(h)));
+    (out, selected)
+}
+
 impl App {
     fn index(&self, win: isize) -> Option<usize> {
         self.screens.iter().position(|s| s.input == win)
@@ -75,6 +96,7 @@ impl App {
             Ev::Wheel(h, d, x, y) => self.wheel(h, d, x, y),
             Ev::Key(k) => self.key_down(k),
             Ev::Char(c) => self.typed(c),
+            Ev::Nudge(dx, dy) => self.nudged(dx, dy),
             _ => {}
         }
     }
@@ -104,6 +126,7 @@ impl App {
             return self.haul();
         }
         self.at_the_edge(n);
+        self.in_the_corner(n);
         let (x, y) = self.screens[n].point(x, y);
         match &self.grab {
             Grab::None => {
@@ -352,7 +375,7 @@ impl App {
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // Between the windows there is only the desktop.
             if self.panel() == Some(&What::Switcher) {
-                return self.end_switch();
+                return self.end_switch(true);
             }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -697,7 +720,7 @@ impl App {
         if c.is_control() || win::held(VK_CONTROL) && !win::held(VK_MENU) {
             return;
         }
-        if self.shown.menu.is_some() {
+        if self.shown.menu.is_some() || self.panel() == Some(&What::Switcher) {
             return;
         }
         if self.st.field.is_none() {
@@ -731,6 +754,9 @@ impl App {
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
+        }
+        if self.panel() == Some(&What::Switcher) {
+            return self.switch_key(k);
         }
         let menu = self.shown.menu.is_some();
         let searching = self.panel() == Some(&What::Start) && !self.st.draft(Field::Search).trim().is_empty();
@@ -995,7 +1021,9 @@ impl App {
                 self.volume_shown();
             }
             Key::Switch(back) => {
-                if self.st.switch.is_empty() {
+                let open = self.hold == Hold::Open && self.panel() == Some(&What::Switcher);
+                if self.st.switch.is_empty() && !open {
+                    self.hold = Hold::Alt;
                     self.begin_switch();
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
@@ -1003,7 +1031,8 @@ impl App {
                 self.choose(if back { -1 } else { 1 });
             }
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
-            Key::SwitchDone => self.pick_window(),
+            Key::SwitchDone if on_release(self.hold) => self.pick_window(),
+            Key::SwitchDone => {}
         }
     }
     /// All windows, and where they are now.
@@ -1032,7 +1061,7 @@ impl App {
     /// Go to the chosen window.
     pub fn pick_window(&mut self) {
         let to = self.st.switch.get(self.st.selected).copied();
-        self.end_switch();
+        self.end_switch(false);
         if let Some(h) = to {
             self.st.switch_to = Some(h);
             wins::activate(h);
@@ -1050,29 +1079,107 @@ impl App {
             self.open(What::Switcher, Some(self.here()), None);
         }
     }
-    pub fn end_switch(&mut self) {
+    /// `back`: to the window that was in front before.
+    pub fn end_switch(&mut self, back: bool) {
+        self.forget_switch();
+        if self.panel() == Some(&What::Switcher) {
+            self.close(back);
+        }
+    }
+    pub fn forget_switch(&mut self) {
         self.cancel(Tick::Switcher);
+        self.cancel(Tick::Closing);
         keys::SWITCHING.store(false, Relaxed);
         self.st.switch.clear();
         self.switch_all.clear();
-        if self.panel() == Some(&What::Switcher) {
-            self.close(false);
+        self.closing.clear();
+    }
+    /// Windows were opened or closed while all are shown.
+    pub fn sync_switch(&mut self) {
+        if self.switch_all.is_empty() {
+            return;
         }
+        let now: Vec<isize> = self.st.wins.iter().map(|w| w.hwnd).collect();
+        self.switch_all = sync(&self.switch_all, &now, 0).0;
+        let fits = self.matching();
+        let (list, selected) = sync(&self.st.switch, &fits, self.st.selected);
+        if list != self.st.switch {
+            (self.st.switch, self.st.selected) = (list, selected);
+            self.place_windows();
+            self.dirty |= topic::VIEW;
+        }
+    }
+    /// One that does not close has a question, and that has to be seen.
+    pub fn check_closing(&mut self) {
+        self.closing.retain(|c| wins::exists(c.0) && self.st.wins.iter().any(|w| w.hwnd == c.0));
+        let asks = self.closing.iter().find(|c| wins::blocked(c.0) || c.1.elapsed() > Duration::from_secs(3)).map(|c| c.0);
+        if let Some(h) = asks {
+            self.end_switch(false);
+            self.st.switch_to = Some(h);
+            wins::activate(h);
+        } else if !self.closing.is_empty() {
+            self.after(Tick::Closing, 150);
+        }
+    }
+
+    // The corner.
+
+    fn in_the_corner(&mut self, n: usize) {
+        let o = &self.st.cfg.overview;
+        let on = o.corner && !self.game && !self.run.hands_off && !self.covered.contains(&self.screens[n].m.id);
+        if on && !self.feeling && self.screens[n].in_corner(self.last) {
+            self.feeling = true;
+            win::feel(self.host, true);
+            self.aside();
+        }
+    }
+    fn nudged(&mut self, dx: i32, dy: i32) {
+        if !self.feeling {
+            return;
+        }
+        let at = util::cursor();
+        if !self.screens.iter().any(|s| s.in_corner(at)) {
+            self.feeling = false;
+            self.corner.left();
+            win::feel(self.host, false);
+            return self.aside();
+        }
+        // Something is being dragged, or clicked.
+        if win::pressing() {
+            return self.corner.left();
+        }
+        if !self.corner.push(Instant::now(), dx as f32, dy as f32, self.st.cfg.overview.push.needs()) {
+            return;
+        }
+        if self.panel() == Some(&What::Switcher) || !self.st.switch.is_empty() {
+            if self.hold == Hold::Open {
+                self.end_switch(true);
+            }
+            return;
+        }
+        // It may have become full screen a moment ago.
+        self.look_around();
+        let id = self.here();
+        if self.game || self.covered.contains(&id) {
+            return;
+        }
+        self.close_menu();
+        self.hold = Hold::Open;
+        self.begin_switch();
+        self.st.selected = (self.st.switch.len() > 1) as usize;
+        self.open(What::Switcher, Some(id), None);
     }
     fn switch_key(&mut self, k: VIRTUAL_KEY) {
         let filter = !self.st.draft(Field::Filter).is_empty();
         match k {
-            VK_ESCAPE => return self.end_switch(),
+            VK_ESCAPE => return self.end_switch(true),
+            VK_TAB => return self.choose(if win::held(VK_SHIFT) { -1 } else { 1 }),
             VK_LEFT => return self.choose(-1),
             VK_RIGHT => return self.choose(1),
             VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
             VK_DELETE => {
                 if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
+                    self.act(Act::CloseWindow(h), self.keyboard());
                 }
                 return;
             }
@@ -1108,7 +1215,8 @@ impl App {
             self.dirty |= topic::VIEW;
         }
     }
-    fn filter_switcher(&mut self) {
+    /// The windows that fit what was typed.
+    fn matching(&self) -> Vec<isize> {
         let q = self.st.draft(Field::Filter).trim().to_string();
         let st = &self.st;
         let fits = |h: &isize| {
@@ -1116,8 +1224,10 @@ impl App {
             let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default();
             q.is_empty() || smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &w.title)).is_some()
         };
-        let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
-        self.st.switch = v;
+        self.switch_all.iter().filter(|h| fits(h)).copied().collect()
+    }
+    fn filter_switcher(&mut self) {
+        self.st.switch = self.matching();
         self.st.selected = 0;
         self.dirty |= topic::VIEW | topic::EDIT;
         if self.waiting(Tick::Switcher) {
@@ -1213,6 +1323,20 @@ fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_come_and_go_while_all_are_shown() {
+        assert_eq!(sync(&[1, 2, 3], &[3, 2], 1), (vec![2, 3], 0), "the choice stays on its window");
+        assert_eq!(sync(&[1, 2, 3], &[1, 3], 1), (vec![1, 3], 1), "or on what took its place");
+        assert_eq!(sync(&[1, 2, 3], &[1, 2], 2), (vec![1, 2], 1), "or on the last one");
+        assert_eq!(sync(&[1, 2, 3], &[4, 3, 2, 1], 2), (vec![1, 2, 3, 4], 2), "new ones go to the end");
+        assert_eq!(sync(&[1], &[], 0), (vec![], 0));
+    }
+
+    #[test]
+    fn letting_go_of_alt_chooses_only_if_alt_opened_it() {
+        assert!(on_release(Hold::Alt) && !on_release(Hold::Open));
+    }
 
     #[test]
     fn win_b_skips_controls_and_hidden_icons() {

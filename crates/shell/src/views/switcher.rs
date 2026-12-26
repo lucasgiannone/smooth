@@ -150,6 +150,7 @@ pub fn draw(ui: &mut Ui) {
         ui.p.fill(r, 24.0, c.solid.alpha(0.55));
         return ui.empty(r, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
+    let mut close = None;
     for (i, (hwnd, r, shot)) in places(st, ui.ctx).into_iter().enumerate() {
         let Some(win) = st.wins.iter().find(|x| x.hwnd == hwnd) else { continue };
         let id = st.owner.get(&hwnd).cloned().unwrap_or_default();
@@ -165,7 +166,10 @@ pub fn draw(ui: &mut Ui) {
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 16.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
-        if i < 9 {
+        if on {
+            // In the row of the title: the live pictures lie on top of everything else.
+            close = Some((t.cut_right(22.0).center(22.0, 22.0), hwnd));
+        } else if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
@@ -174,6 +178,10 @@ pub fn draw(ui: &mut Ui) {
         } else {
             ui.out.thumbs.push((hwnd, shot));
         }
+    }
+    // After the windows, whose places are counted.
+    if let Some((r, hwnd)) = close {
+        ui.icon_button(r, g::CLOSE, tr("Close"), Act::CloseWindow(hwnd));
     }
 }
 

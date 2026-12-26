@@ -11,6 +11,7 @@ use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Input::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,6 +31,8 @@ pub enum Ev {
     /// The mouse was taken away in the middle of a drag.
     Lost,
     Wheel(isize, i32, i32, i32),
+    /// The mouse itself moved by this much, wherever the pointer is; see `feel`.
+    Nudge(i32, i32),
     Key(u16),
     Char(char),
     Active(isize, bool),
@@ -173,6 +176,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             WM_ACTIVATE => {
                 push(Ev::Active(me, w.0 & 0xffff != WA_INACTIVE as usize));
                 // This is what gives the window the keyboard.
+                return DefWindowProcW(h, m, w, l);
+            }
+            WM_INPUT => {
+                let (mut r, mut size) = (RAWINPUT::default(), size_of::<RAWINPUT>() as u32);
+                let got = GetRawInputData(HRAWINPUT(l.0 as _), RID_INPUT, Some(&mut r as *mut _ as _), &mut size, size_of::<RAWINPUTHEADER>() as u32);
+                if got != u32::MAX && r.header.dwType == RIM_TYPEMOUSE.0 && r.data.mouse.usFlags.0 & MOUSE_MOVE_ABSOLUTE.0 == 0 {
+                    push(Ev::Nudge(r.data.mouse.lLastX, r.data.mouse.lLastY));
+                }
                 return DefWindowProcW(h, m, w, l);
             }
             WM_CLIPBOARDUPDATE => push(Ev::Clipboard),
@@ -321,6 +332,17 @@ pub fn capture(h: Option<isize>) {
     }
 }
 /// Take the keyboard.
+/// Hear about every step of the mouse, or no longer. The pointer does not move any more at the edge, the mouse does.
+pub fn feel(host: isize, on: bool) {
+    let d = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { hwnd(host) } else { HWND::default() } };
+    unsafe {
+        let _ = RegisterRawInputDevices(&[d], size_of::<RAWINPUTDEVICE>() as u32);
+    }
+}
+/// Is any button of the mouse down, over whatever window?
+pub fn pressing() -> bool {
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) < 0 })
+}
 pub fn focus(h: isize) {
     unsafe {
         smooth_platform::util::earn_foreground();

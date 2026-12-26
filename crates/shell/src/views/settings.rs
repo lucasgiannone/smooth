@@ -317,6 +317,15 @@ fn rows(l: &mut List, p: Page) {
                 cfg.general.clips_key,
                 |c| c.general.clips_key ^= true,
             );
+            l.section(tr("Window view"));
+            l.pick(tr("Size"), "", picks!(cfg.overview.tiles, overview.tiles; tr("Small") => Tiles::Small, tr("Normal") => Tiles::Normal, tr("Large") => Tiles::Large));
+            l.pick(tr("Spacing"), "", picks!(cfg.overview.gap, overview.gap; tr("Tight") => Gap::Tight, tr("Normal") => Gap::Normal, tr("Wide") => Gap::Wide));
+            l.pick(tr("Darken the wallpaper"), "", picks!(cfg.overview.dim, overview.dim; "0%" => 0, "15%" => 15, "30%" => 30, "50%" => 50, "80%" => 80));
+            l.pick(tr("Speed"), "", picks!(cfg.overview.speed, overview.speed; tr("Relaxed") => MotionSpeed::Relaxed, tr("Normal") => MotionSpeed::Normal, tr("Snappy") => MotionSpeed::Snappy));
+            l.toggle(tr("Top left corner"), tr("Push the pointer into it to see all windows"), cfg.overview.corner, |c| c.overview.corner ^= true);
+            if cfg.overview.corner {
+                l.pick(tr("How hard to push"), "", picks!(cfg.overview.push, overview.push; tr("Gentle") => Push::Light, tr("Normal") => Push::Normal, tr("Firm") => Push::Firm));
+            }
             l.section(tr("All shortcuts"));
             for (k, t) in [
                 ("Win", tr("Start and search")),

@@ -128,6 +128,10 @@ impl App {
             Act::CloseWindow(h) => {
                 wins::close(h);
                 self.after(Tick::Windows, 200);
+                if self.panel() == Some(&What::Switcher) {
+                    self.closing.push((h, Instant::now()));
+                    self.after(Tick::Closing, 150);
+                }
             }
 
             Act::MediaOpen => self.show_player(),

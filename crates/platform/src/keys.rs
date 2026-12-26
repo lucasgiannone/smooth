@@ -346,6 +346,13 @@ mod tests {
         }
     }
     #[test]
+    fn win_tab_stays_with_windows() {
+        for on in [ALL, On { switching: true, ..ALL }] {
+            let v = run(&mut Machine::default(), &on, &[(LWIN, true), (TAB, true), (TAB, false), (LWIN, false)]);
+            assert!(v.iter().all(|v| *v == Verdict::default()));
+        }
+    }
+    #[test]
     fn numbered_apps() {
         let v = run(&mut Machine::default(), &ALL, &[(LWIN, true), (0x33, true), (0x33, true), (0x33, false), (LWIN, false)]);
         assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::App(2, false)) });

@@ -138,6 +138,8 @@ struct View {
     /// They go back, and are there then.
     until: Option<Instant>,
 }
+/// The part of the corner that listens, in pixels.
+const CORNER: i32 = 2;
 /// How long the wallpaper takes to cover the windows, and to uncover them.
 const COVER: Duration = Duration::from_millis(90);
 
@@ -187,6 +189,8 @@ pub struct Overlay {
     unseen: bool,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
+    /// The top left corner listens.
+    corner: bool,
     hide_at: Option<Instant>,
 }
 
@@ -247,6 +251,7 @@ impl Overlay {
             alone: false,
             unseen: false,
             kept_off: false,
+            corner: false,
             hide_at: None,
         };
         win::visible(show, true);
@@ -597,6 +602,9 @@ impl Overlay {
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }
+        if self.corner {
+            v.push((0, 0, CORNER, CORNER, 0));
+        }
         let ghost = self.lets_through(st);
         // An open panel is the pill as well, but one that was asked for.
         let through = |b: &(Island, Surface)| ghost && matches!(b.1.what, What::Island(Island::Pill));
@@ -782,6 +790,14 @@ impl Overlay {
         if std::mem::replace(&mut self.kept_off, on) != on {
             self.mask(st);
         }
+    }
+    pub fn corner(&mut self, st: &State, on: bool) {
+        if std::mem::replace(&mut self.corner, on) != on {
+            self.mask(st);
+        }
+    }
+    pub fn in_corner(&self, (x, y): (i32, i32)) -> bool {
+        (0..CORNER).contains(&(x - self.m.x)) && (0..CORNER).contains(&(y - self.m.y))
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {

@@ -1,6 +1,7 @@
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
+use crate::input::Hold;
 use crate::jobs::{self, Link, Loader, Msg};
 use crate::overlay::{in_the_middle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
@@ -12,6 +13,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::corner::Corner;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
@@ -36,6 +38,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tick {
+    /// Has a window that was asked to close done so?
+    Closing,
     Minute,
     Second,
     Stats,
@@ -149,7 +153,7 @@ pub struct App {
     pub run: Run,
     pub link: Link,
     rx: Receiver<Msg>,
-    host: isize,
+    pub host: isize,
     pub to: Services,
     pub screens: Vec<Overlay>,
     pub shown: Shown,
@@ -202,6 +206,12 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
+    pub hold: Hold,
+    /// Windows that were asked to close from there, and since when.
+    pub closing: Vec<(isize, Instant)>,
+    pub corner: Corner,
+    /// The pointer is in the corner, and we hear of every step.
+    pub feeling: bool,
     // What was copied; see `clips`.
     pub pasting: Option<crate::clips::Pasting>,
     pub flight: Option<crate::clips::Flight>,
@@ -299,6 +309,10 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
+            hold: Hold::Alt,
+            closing: vec![],
+            corner: Corner::default(),
+            feeling: false,
             pasting: None,
             flight: None,
             shots: Default::default(),
@@ -552,8 +566,10 @@ impl App {
             Tick::Level => self.level(),
             Tick::Windows => {
                 self.windows();
+                self.sync_switch();
                 self.look_around();
             }
+            Tick::Closing => self.check_closing(),
             Tick::Passing => {
                 if let Some(p) = self.passing.take() {
                     let ours = self.screens.iter().any(|s| s.input == p.holder);
@@ -679,7 +695,7 @@ impl App {
                     return;
                 }
                 // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                if !on && !self.soft && self.shown.panel.is_some() && !matches!((self.panel(), self.hold), (Some(What::Switcher), Hold::Alt) | (Some(What::Welcome(_)), _)) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
@@ -1116,7 +1132,7 @@ impl App {
     }
     pub fn wallpaper(&self) {
         let all: Vec<_> = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
-        if self.st.cfg.general.alt_tab {
+        if self.st.cfg.general.alt_tab || self.st.cfg.overview.corner {
             jobs::papers(&self.link, all.clone());
         }
         let v = if self.wallpaper_glass() { all } else { vec![] };
@@ -1362,6 +1378,9 @@ impl App {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
             self.screens[n].keep_off(&self.st, full);
+            // While we hear of every step the corner is left to what is under it, clicks and all.
+            let corner = self.st.cfg.overview.corner && !full && !self.game && !self.run.hands_off;
+            self.screens[n].corner(&self.st, corner && !self.feeling);
             let s = &self.screens[n];
             let away = full || self.st.cfg.bar.hide == Hide::Always || self.reached.contains(&id);
             // It does not leave from under the pointer, except for something that is full screen.
@@ -1504,7 +1523,10 @@ impl App {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
-        if what != What::Switcher && !self.run.hands_off {
+        if what != What::Switcher {
+            self.forget_switch();
+        }
+        if (what != What::Switcher || self.hold == Hold::Open) && !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
@@ -1585,6 +1607,9 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        if p.what == What::Switcher {
+            self.forget_switch();
+        }
         self.commit_field();
         self.set_field(None);
         self.forget_password();
@@ -1946,7 +1971,8 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
         };
-        if now.general.alt_tab && !was.general.alt_tab {
+        let view = |c: &Config| c.general.alt_tab || c.overview.corner;
+        if view(&now) && !view(&was) {
             self.wallpaper();
         }
         if g(&was) != g(&now) {
