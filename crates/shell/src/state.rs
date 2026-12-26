@@ -161,6 +161,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Go to the tab or the app the music comes from.
+    MediaOpen,
     Timer(i64),
     Focus,
     TimerPause,

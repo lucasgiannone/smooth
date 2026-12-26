@@ -43,6 +43,7 @@ Allow access in Windows settings = Zezwól na dostęp w ustawieniach Windows
 Open settings = Otwórz ustawienia
 No notifications = Brak powiadomień
 Enjoy the quiet = Ciesz się ciszą
+Go to where it is playing = Przejdź do miejsca odtwarzania
 Another player = Inny odtwarzacz
 Unknown artist = Nieznany wykonawca
 Position = Położenie

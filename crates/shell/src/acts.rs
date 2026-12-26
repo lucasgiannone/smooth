@@ -126,6 +126,7 @@ impl App {
                 self.after(Tick::Windows, 200);
             }
 
+            Act::MediaOpen => self.show_player(),
             Act::Media(c) => {
                 if c == media::Cmd::Toggle {
                     // Do not wait for the player to answer.
@@ -437,6 +438,24 @@ impl App {
         self.close(false);
         self.poke(id, Poke::Hop(STEP));
         wins::activate(w);
+    }
+    /// Bring the music forward: the very tab if a browser plays it, or else the window of the app.
+    fn show_player(&mut self) {
+        let Some((app, title)) = self.st.track.as_ref().map(|t| (t.app.clone(), t.title.clone())) else { return };
+        let mut w = self.windows_of(&app);
+        if w.is_empty() {
+            // Some players go by the name of their program.
+            let stem = util::file_stem(&app);
+            w = self.st.wins.iter().filter(|x| x.aumid == app || util::file_stem(&x.exe).eq_ignore_ascii_case(&stem)).map(|x| x.hwnd).collect();
+        }
+        let Some(first) = smooth_core::tasks::to_show(&w, self.st.active) else {
+            // It plays without a window. Started again, it shows itself.
+            let stem = util::file_stem(&app);
+            let id = self.st.apps.iter().find(|a| a.id == app || a.name.eq_ignore_ascii_case(&stem)).map_or(app, |a| a.id.clone());
+            return self.launch(id, false);
+        };
+        self.close(false);
+        util::thread("player", move || wins::activate(smooth_platform::tabs::show(&w, &title).unwrap_or(first)));
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();
