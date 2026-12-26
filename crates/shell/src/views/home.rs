@@ -107,6 +107,11 @@ pub fn draw(ui: &mut Ui) {
             list.cut_bottom(6.0);
         }
         let rows = rows(st, on);
+        if on == Tab::Notes && rows > 0 {
+            // Outside the list, so that it is there without scrolling.
+            ui.button(list.cut_bottom(28.0).center(130.0, 28.0), None, tr("Clear all"), Kind::Quiet, Act::NotesClear);
+            list.cut_bottom(6.0);
+        }
         if rows == 0 {
             match on {
                 Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
@@ -119,7 +124,7 @@ pub fn draw(ui: &mut Ui) {
                 Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
             }
         } else {
-            let extra = if on == Tab::Todo { 0.0 } else { 34.0 };
+            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
             ui.out.body = Some((list, rows as f32 * row_height(on) + extra));
         }
     }
@@ -308,7 +313,6 @@ pub fn body(ui: &mut Ui) {
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
                 ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: 12.0, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
 }

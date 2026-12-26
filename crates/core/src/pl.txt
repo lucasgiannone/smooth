@@ -499,3 +499,4 @@ Push the pointer into it to see all windows = Dociśnij do niego wskaźnik, aby 
 How hard to push = Jak mocno docisnąć
 Firm = Mocno
 Gentle = Lekko
+Clear all = Wyczyść wszystko
