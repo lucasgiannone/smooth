@@ -388,6 +388,9 @@ pub fn frame(h: isize) -> Option<(i32, i32, i32, i32)> {
     unsafe { DwmGetWindowAttribute(hwnd(h), DWMWA_EXTENDED_FRAME_BOUNDS, &mut q as *mut _ as _, size_of::<RECT>() as u32).ok()? };
     (q.right > q.left && q.bottom > q.top).then_some((q.left, q.top, q.right - q.left, q.bottom - q.top))
 }
+pub fn maximised(h: isize) -> bool {
+    unsafe { IsZoomed(hwnd(h)).as_bool() }
+}
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {

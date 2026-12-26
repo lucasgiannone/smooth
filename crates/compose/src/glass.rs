@@ -113,6 +113,8 @@ pub struct Glass {
     pressed: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
+    /// Only what is on it, without any glass.
+    bare: Cell<bool>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
 }
@@ -191,10 +193,19 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
+            bare: Cell::new(false),
             frost: RefCell::new(None),
         })
     }
 
+    /// No glass at all: it holds what is on it, and comes and goes without growing.
+    pub fn bare(&self) -> Result<()> {
+        self.bare.set(true);
+        for v in [&self.backdrop, &self.tint, &self.shadow] {
+            v.SetIsVisible(false)?;
+        }
+        self.rim.SetIsVisible(false)
+    }
     /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
     /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
@@ -406,6 +417,9 @@ impl Glass {
         }
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
+        if self.bare.get() {
+            return Ok(());
+        }
         zoom(&self.root, Some(0.93), 1.0, time)
     }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
@@ -415,6 +429,9 @@ impl Glass {
         self.visible.set(false);
         self.fade_until.set(Some(Instant::now() + time));
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
+        if self.bare.get() {
+            return Ok(());
+        }
         zoom(&self.root, None, 0.96, time)
     }
     /// On its way out, but still to be seen.

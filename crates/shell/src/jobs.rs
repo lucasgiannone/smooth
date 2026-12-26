@@ -63,6 +63,8 @@ pub enum Msg {
     Agents(Option<Vec<Agent>>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
+    /// By screen, sharp.
+    Papers(Vec<(isize, Pixels)>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, String),
     /// Colour under the pointer while picking; `true` when it was clicked.
@@ -467,6 +469,15 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             })
             .collect();
         link.send(Msg::Wallpaper(small, accent, blurred));
+    });
+}
+
+/// The desktop pictures themselves, for the screens with this number, place and size.
+pub fn papers(link: &Link, screens: Vec<(isize, i32, i32, i32, i32)>) {
+    let link = link.clone();
+    thread("papers", move || {
+        let one = |(id, x, y, w, h): (isize, i32, i32, i32, i32)| (id, os::wallpaper::sharp(&os::wallpaper::current(x + w / 2, y + h / 2), w as u32, h as u32));
+        link.send(Msg::Papers(screens.into_iter().map(one).collect()));
     });
 }
 

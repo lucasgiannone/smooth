@@ -12,6 +12,7 @@ use smooth_core::stash::{Sort, Stash};
 use smooth_core::store::{OwnEvent, ScreenTime, Todo};
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
+use smooth_core::Rect;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use std::cell::RefCell;
@@ -331,6 +332,16 @@ pub enum Pill {
     Idle,
 }
 
+/// A window's place, in units of the interface on the screen of the switcher.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Placed {
+    pub at: Rect,
+    /// It is on that screen.
+    pub here: bool,
+    /// Its corners.
+    pub round: f32,
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -413,6 +424,10 @@ pub struct State {
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub switch: Vec<isize>,
+    /// Where each window was when the switcher opened.
+    pub frames: HashMap<isize, Placed>,
+    /// The one that was chosen there; `None` if it was closed without choosing.
+    pub switch_to: Option<isize>,
     pub monitor: isize,
     pub claude_ready: bool,
     pub autostart: bool,
@@ -490,6 +505,8 @@ impl State {
             screen_day: 0,
             wifi_ask: None,
             switch: vec![],
+            frames: HashMap::new(),
+            switch_to: None,
             monitor: 0,
             claude_ready: false,
             autostart: false,

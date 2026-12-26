@@ -1,76 +1,178 @@
-//! Alt+Tab: live pictures of every window, numbered, filtered by typing.
+//! Alt+Tab: every window leaves its place and joins the others on the wallpaper, numbered, filtered by typing.
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::Flyer;
+use smooth_core::config::{Edge, Gap, MotionSpeed, Tiles};
 use smooth_core::i18n::tr;
-use smooth_core::rect;
+use smooth_core::{rect, Rect};
+use smooth_motion::{Motion, Speed, Style};
 
-const PAD: f32 = 16.0;
+/// Around the picture, and above it for the title.
+const PAD: f32 = 7.0;
 const HEAD: f32 = 32.0;
+/// The least room for a title.
+const LEAST: f32 = 82.0;
+/// What a window without a picture is taken for.
+const UNSEEN: (f32, f32) = (480.0, 300.0);
 
-/// Columns and tile size for `n` windows on this screen.
-fn grid(n: usize, ctx: Ctx) -> (usize, f32, f32) {
-    let n = n.max(1);
-    let room = (ctx.w * 0.86 - 2.0 * PAD, ctx.h * 0.74 - 2.0 * PAD);
-    let tile = |cols: usize| (room.0 / cols as f32).min(330.0).min((room.1 / n.div_ceil(cols) as f32 - HEAD) * 1.6);
-    // As big as possible while everything fits. Several ways to do that: rather wide than tall, and full rows.
-    let most = (1..=n.min(9)).map(tile).fold(0.0, f32::max);
-    let shape = |cols: usize| {
-        let rows = n.div_ceil(cols);
-        let wide = cols as f32 * most / (rows as f32 * (most / 1.6 + HEAD));
-        (wide / 2.2).ln().abs() + 0.3 * (cols * rows - n) as f32
-    };
-    let cols = (1..=n.min(9)).filter(|c| tile(*c) > most - 0.5).min_by(|a, b| shape(*a).total_cmp(&shape(*b))).unwrap_or(1);
-    (cols, most, most / 1.6 + HEAD)
+fn aspect((w, h): (f32, f32)) -> f32 {
+    (w / h.max(1.0)).clamp(0.4, 3.2)
+}
+/// How wide the tile of such a window is when its picture may be `h` high.
+fn wide(size: (f32, f32), h: f32) -> f32 {
+    (h.min(size.1) * aspect(size)).max(LEAST) + 2.0 * PAD
+}
+/// Rows of at most `room`, in order: how many tiles each of them has.
+fn rows(widths: &[f32], room: f32, gap: f32) -> Vec<usize> {
+    let mut out = vec![];
+    let mut used = f32::MAX;
+    for w in widths {
+        if used + gap + w > room {
+            out.push(0);
+            used = -gap;
+        }
+        used += gap + w;
+        *out.last_mut().unwrap() += 1;
+    }
+    out
+}
+/// The largest value up to `top` that is good enough, if smaller ones always are as well.
+fn most(least: f32, top: f32, good: impl Fn(f32) -> bool) -> f32 {
+    if good(top) {
+        return top;
+    }
+    let (mut a, mut b) = (least, top);
+    for _ in 0..24 {
+        let m = (a + b) / 2.0;
+        *(if good(m) { &mut a } else { &mut b }) = m;
+    }
+    a
 }
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let n = st.switch.len();
-    let filter = if st.draft(Field::Filter).is_empty() { 0.0 } else { 40.0 };
-    if n == 0 {
-        return (380.0, 130.0 + filter);
+/// A tile for each window: rows of pictures equally high, each as wide as its window is, as large as fits.
+pub fn arrange(sizes: &[(f32, f32)], area: Rect, tiles: Tiles, gap: Gap) -> Vec<Rect> {
+    let top = match tiles {
+        Tiles::Small => 180.0,
+        Tiles::Normal => 270.0,
+        Tiles::Large => 380.0,
+    };
+    let gap = match gap {
+        Gap::Tight => 12.0,
+        Gap::Normal => 24.0,
+        Gap::Wide => 40.0,
+    };
+    let widths = |h: f32| -> Vec<f32> { sizes.iter().map(|s| wide(*s, h)).collect() };
+    let high = |h: f32, n: usize| n as f32 * (h + HEAD + PAD + gap) - gap;
+    let fits = |h: f32| {
+        let w = widths(h);
+        w.iter().all(|w| *w <= area.w) && high(h, rows(&w, area.w, gap).len()) <= area.h
+    };
+    let h = most(1.0, top, fits);
+    let w = widths(h);
+    // As many rows as it takes, but about equally long ones.
+    let n = rows(&w, area.w, gap).len();
+    let least = w.iter().copied().fold(0.0, f32::max);
+    let room = area.w - most(0.0, (area.w - least).max(0.0), |less| rows(&w, area.w - less, gap).len() <= n);
+    let mut out = vec![];
+    let mut y = area.cy() - high(h, n) / 2.0;
+    let mut rest = &w[..];
+    for k in rows(&w, room, gap) {
+        let (row, more) = rest.split_at(k);
+        let mut x = area.cx() - (row.iter().sum::<f32>() + gap * (k - 1) as f32) / 2.0;
+        for w in row {
+            out.push(rect(x, y, *w, h + HEAD + PAD));
+            x += w + gap;
+        }
+        y += h + HEAD + PAD + gap;
+        rest = more;
     }
-    let (cols, w, h) = grid(n, ctx);
-    ((cols as f32 * w + 2.0 * PAD).max(260.0), n.div_ceil(cols) as f32 * h + 2.0 * PAD + filter)
+    out
+}
+/// Where in its tile the picture of a window goes. It is never larger than the window.
+pub fn picture(tile: Rect, (w, h): (f32, f32)) -> Rect {
+    let room = rect(tile.x + PAD, tile.y + HEAD, tile.w - 2.0 * PAD, tile.h - HEAD - PAD);
+    let k = (room.w / w.max(1.0)).min(room.h / h.max(1.0)).min(1.0);
+    room.center(w * k, h * k)
+}
+
+fn size_of(st: &State, h: isize) -> (f32, f32) {
+    let seen = st.wins.iter().any(|w| w.hwnd == h && !w.minimized);
+    st.frames.get(&h).filter(|_| seen).map_or(UNSEEN, |f| (f.at.w, f.at.h))
+}
+/// Every window that is shown, its tile and its picture.
+fn places(st: &State, ctx: Ctx) -> Vec<(isize, Rect, Rect)> {
+    let sizes: Vec<_> = st.switch.iter().map(|h| size_of(st, *h)).collect();
+    let mut a = rect(0.0, 0.0, ctx.w, ctx.h).inset(ctx.w * 0.04, 0.0);
+    match st.cfg.bar.edge {
+        Edge::Bottom => a.h -= crate::layout::STRIP,
+        Edge::Top => a = rect(a.x, crate::layout::STRIP, a.w, a.h - crate::layout::STRIP),
+    }
+    // Room for what is typed.
+    a = a.inset(0.0, 56.0);
+    let tiles = arrange(&sizes, a, st.cfg.overview.tiles, st.cfg.overview.gap);
+    st.switch.iter().zip(tiles).zip(sizes).map(|((h, t), s)| (*h, t, picture(t, s))).collect()
+}
+/// The way of every picture, in pixels of the screen.
+pub fn flyers(st: &State, ctx: Ctx, scale: f32) -> Vec<Flyer> {
+    let mut out = vec![];
+    for (h, _, to) in places(st, ctx) {
+        let Some(f) = st.frames.get(&h).filter(|_| st.wins.iter().any(|w| w.hwnd == h && !w.minimized)) else { continue };
+        let k = |r: Rect| rect(r.x * scale, r.y * scale, r.w * scale, r.h * scale);
+        let to = k(to);
+        // What is on another screen cannot come from there: that is another window of ours.
+        out.push(Flyer { source: h, from: if f.here { k(f.at) } else { to }, to, round: (f.round * scale, 9.0 * scale), fade: !f.here });
+    }
+    out
+}
+/// It has a speed of its own, and never swings.
+pub fn motion(st: &State, all: Motion) -> Motion {
+    let speed = match st.cfg.overview.speed {
+        MotionSpeed::Relaxed => Speed::Relaxed,
+        MotionSpeed::Normal => Speed::Normal,
+        MotionSpeed::Snappy => Speed::Snappy,
+    };
+    Motion { style: Style::Calm, speed, reduced: all.reduced }
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let area = ui.p.area();
     if !st.draft(Field::Filter).is_empty() {
-        let mut f = a.cut_top(34.0);
-        a.cut_top(6.0);
+        let top = if st.cfg.bar.edge == Edge::Top { crate::layout::STRIP } else { 0.0 };
+        let mut f = rect(area.cx() - 170.0, top + 12.0, 340.0, 38.0);
+        ui.p.fill(f, 19.0, c.solid.alpha(0.55));
+        f.cut_left(14.0);
         ui.p.icon(g::SEARCH, f.cut_left(28.0), 14.0, c.dim);
         ui.edit(f, Field::Filter, "", 14.0);
     }
     if st.switch.is_empty() {
-        return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+        let r = area.center(300.0, 120.0);
+        ui.p.fill(r, 24.0, c.solid.alpha(0.55));
+        return ui.empty(r, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
     }
-    let (cols, w, h) = grid(st.switch.len(), ui.ctx);
-    let left = a.cx() - cols as f32 * w / 2.0;
-    for (i, hwnd) in st.switch.iter().enumerate() {
-        let Some(win) = st.wins.iter().find(|x| x.hwnd == *hwnd) else { continue };
-        let id = st.owner.get(hwnd).cloned().unwrap_or_default();
-        let r = rect(left + (i % cols) as f32 * w, a.y + (i / cols) as f32 * h, w, h).inset(4.0, 4.0);
+    for (i, (hwnd, r, shot)) in places(st, ui.ctx).into_iter().enumerate() {
+        let Some(win) = st.wins.iter().find(|x| x.hwnd == hwnd) else { continue };
+        let id = st.owner.get(&hwnd).cloned().unwrap_or_default();
         let on = i == st.selected;
+        // As much behind the title as the bar has, so that it can be read on any wallpaper.
+        ui.p.fill(r, 15.0, c.solid.alpha(if on { 0.75 } else { 0.5 }));
         if on {
-            ui.out.ring = Some((r, 16.0));
+            ui.out.ring = Some((r, 15.0));
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        let s = ui.spot(r, &win.title, 15.0, Act::Window(hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
-        let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
+        let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 16.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
         if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
-        let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
         if win.minimized {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         } else {
-            ui.out.thumbs.push((*hwnd, shot));
+            ui.out.thumbs.push((hwnd, shot));
         }
     }
 }
@@ -78,23 +180,75 @@ pub fn draw(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SHAPES: [(f32, f32); 4] = [(1920.0, 1040.0), (800.0, 1000.0), (400.0, 300.0), (2560.0, 400.0)];
+
+    fn apart(a: &Rect, b: &Rect) -> bool {
+        a.right() <= b.x + 0.01 || b.right() <= a.x + 0.01 || a.bottom() <= b.y + 0.01 || b.bottom() <= a.y + 0.01
+    }
+
     #[test]
-    fn any_number_of_windows_fits_the_screen() {
-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0), (2560.0, 1440.0)] {
-            let ctx = Ctx { apps: 0, monitor: 0, w, h, quiet: false };
-            for n in 1..60 {
-                let (cols, tw, th) = grid(n, ctx);
-                assert!(cols as f32 * tw + 2.0 * PAD <= w && n.div_ceil(cols) as f32 * th + 2.0 * PAD <= h * 0.8, "{n} on {w}x{h}");
-                assert!(tw > 40.0, "{n} on {w}x{h}: {tw}");
+    fn everything_fits_and_nothing_overlaps() {
+        for (w, h) in [(2560.0, 1080.0), (1920.0, 1080.0), (1366.0, 768.0), (1080.0, 1920.0)] {
+            let area = rect(10.0, 20.0, w - 20.0, h - 40.0);
+            for n in 1..=40 {
+                let sizes: Vec<_> = (0..n).map(|i| SHAPES[i % 4]).collect();
+                for tiles in Tiles::ALL {
+                    for gap in Gap::ALL {
+                        let v = arrange(&sizes, area, *tiles, *gap);
+                        let what = format!("{n} on {w}x{h}, {tiles:?} {gap:?}");
+                        assert_eq!(v.len(), n);
+                        for (i, r) in v.iter().enumerate() {
+                            assert!(r.x >= area.x - 0.1 && r.y >= area.y - 0.1 && r.right() <= area.right() + 0.1 && r.bottom() <= area.bottom() + 0.1, "{what}: {r:?}");
+                            assert!(r.h - HEAD - PAD >= 24.0, "{what}: {} high", r.h);
+                            assert!(v[..i].iter().all(|q| apart(q, r)), "{what}: {i} lies on another");
+                        }
+                    }
+                }
             }
         }
     }
 
     #[test]
-    fn wide_rather_than_tall() {
+    fn pictures_keep_their_shape() {
+        let area = rect(0.0, 0.0, 1920.0, 1080.0);
+        for aspect in [0.4, 0.7, 1.0, 1.78, 3.2] {
+            let size = (1000.0 * aspect, 1000.0);
+            for r in arrange(&[size; 7], area, Tiles::Normal, Gap::Normal) {
+                let p = picture(r, size);
+                assert!((p.w / p.h / aspect - 1.0).abs() < 0.01, "{aspect}: {p:?}");
+                assert!(p.x >= r.x && p.right() <= r.right() && p.y >= r.y + HEAD - 0.1 && p.bottom() <= r.bottom(), "{p:?} in {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn never_larger_than_the_window() {
+        let r = arrange(&[(300.0, 200.0)], rect(0.0, 0.0, 1920.0, 1080.0), Tiles::Large, Gap::Normal);
+        let p = picture(r[0], (300.0, 200.0));
+        assert!(p.w <= 300.0 && p.h <= 200.0, "{p:?}");
+    }
+
+    #[test]
+    fn pictures_set_off_from_their_windows() {
+        let mut st = crate::render::demo(true, None, None);
+        let win = |hwnd, minimized, monitor| smooth_platform::wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 1, minimized, monitor };
+        st.wins = vec![win(1, false, 1), win(2, false, 2), win(3, true, 1)];
+        st.switch = vec![1, 2, 3];
+        let at = rect(100.0, 50.0, 800.0, 600.0);
+        st.frames = [(1, true), (2, false)].map(|(h, here)| (h, Placed { at, here, round: 8.0 })).into();
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, quiet: false };
-        let cols = |n| grid(n, ctx).0;
-        assert_eq!((cols(1), cols(2), cols(3), cols(4)), (1, 2, 3, 2));
-        assert_eq!((cols(5), cols(6), cols(7), cols(8), cols(9)), (3, 3, 4, 4, 3));
+        let v = flyers(&st, ctx, 1.5);
+        assert_eq!(v.iter().map(|f| f.source).collect::<Vec<_>>(), [1, 2], "a minimised one has no picture");
+        assert_eq!((v[0].from, v[0].fade), (rect(150.0, 75.0, 1200.0, 900.0), false));
+        assert_eq!((v[1].from, v[1].fade), (v[1].to, true), "from another screen it cannot come");
+        assert!(v[0].to.w < v[0].from.w);
+    }
+
+    #[test]
+    fn order_reads_like_text() {
+        let sizes: Vec<_> = (0..13).map(|i| SHAPES[i % 4]).collect();
+        let v = arrange(&sizes, rect(0.0, 0.0, 1366.0, 768.0), Tiles::Normal, Gap::Normal);
+        assert!(v.windows(2).all(|w| w[1].y > w[0].y + 1.0 || (w[1].y - w[0].y).abs() < 1.0 && w[1].x > w[0].x), "{v:?}");
     }
 }

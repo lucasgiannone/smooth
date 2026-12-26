@@ -53,6 +53,14 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
+choice!(
+    /// How large the pictures of the window view may get.
+    Tiles { Normal, Small, Large }
+);
+choice!(
+    /// The room between them.
+    Gap { Normal, Tight, Wide }
+);
 choice!(Engine { Google, DuckDuckGo, Bing, Brave });
 
 impl Size {
@@ -124,6 +132,7 @@ pub struct Config {
     pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
+    pub overview: Overview,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -255,6 +264,22 @@ pub struct Ai {
     pub accounts: BTreeMap<String, Seat>,
 }
 
+/// All windows at once: Alt+Tab.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Overview {
+    pub tiles: Tiles,
+    pub gap: Gap,
+    /// How much darker the wallpaper gets, in percent.
+    pub dim: u32,
+    pub speed: MotionSpeed,
+}
+
+impl Default for Overview {
+    fn default() -> Self {
+        Self { tiles: Tiles::Normal, gap: Gap::Normal, dim: 30, speed: MotionSpeed::Normal }
+    }
+}
 impl Default for General {
     fn default() -> Self {
         Self {
@@ -377,6 +402,7 @@ impl Config {
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
+            overview: section(&t, "overview"),
         };
         c.repair();
         c
@@ -394,6 +420,7 @@ impl Config {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.overview.dim = self.overview.dim.min(80);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {
@@ -434,6 +461,12 @@ mod tests {
     fn limits_count_down_unless_told_otherwise() {
         let ai = |s: &str| Config::parse(s).ai;
         assert_eq!((ai("").shown(0.25), ai("[ai]\ncount = \"used\"\n").shown(0.25)), (0.75, 0.25));
+    }
+    #[test]
+    fn the_window_view_has_defaults_in_an_old_file() {
+        let o = Config::parse("[general]\nalt_tab = false\n").overview;
+        assert_eq!((o.tiles, o.gap, o.dim, o.speed), (Tiles::Normal, Gap::Normal, 30, MotionSpeed::Normal));
+        assert_eq!(Config::parse("[overview]\ndim = 400\n").overview.dim, 80);
     }
     #[test]
     fn a_broken_file_is_kept() {

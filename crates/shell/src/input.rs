@@ -350,6 +350,10 @@ impl App {
         }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
+            // Between the windows there is only the desktop.
+            if self.panel() == Some(&What::Switcher) {
+                return self.end_switch();
+            }
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
@@ -992,24 +996,46 @@ impl App {
             }
             Key::Switch(back) => {
                 if self.st.switch.is_empty() {
-                    self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
-                    self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
-                    self.st.drafts.remove(&Field::Filter);
+                    self.begin_switch();
                     // A quick press switches at once, without showing anything.
                     self.after(Tick::Switcher, 90);
                 }
                 self.choose(if back { -1 } else { 1 });
             }
             Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
-            Key::SwitchDone => {
-                let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch();
-                if let Some(h) = to {
-                    wins::activate(h);
-                }
-            }
+            Key::SwitchDone => self.pick_window(),
+        }
+    }
+    /// All windows, and where they are now.
+    fn begin_switch(&mut self) {
+        self.windows();
+        self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+        self.st.switch = self.switch_all.clone();
+        self.st.selected = 0;
+        self.st.switch_to = None;
+        self.st.drafts.remove(&Field::Filter);
+        self.place_windows();
+    }
+    fn place_windows(&mut self) {
+        let id = self.here();
+        let Some(s) = self.screens.iter().find(|s| s.m.id == id) else { return };
+        let k = s.scale;
+        let place = |w: &wins::Win| {
+            let (x, y, wide, high) = wins::frame(w.hwnd)?;
+            let at = rect((x - s.m.x) as f32 / k, (y - s.m.y) as f32 / k, wide as f32 / k, high as f32 / k);
+            // Windows rounds them by eight, unless they fill the screen.
+            let round = if wins::maximised(w.hwnd) { 0.0 } else { 8.0 * s.m.scale / k };
+            Some((w.hwnd, Placed { at, here: w.monitor == id, round }))
+        };
+        self.st.frames = self.st.wins.iter().filter(|w| !w.minimized).filter_map(place).collect();
+    }
+    /// Go to the chosen window.
+    pub fn pick_window(&mut self) {
+        let to = self.st.switch.get(self.st.selected).copied();
+        self.end_switch();
+        if let Some(h) = to {
+            self.st.switch_to = Some(h);
+            wins::activate(h);
         }
     }
     fn choose(&mut self, by: isize) {
@@ -1050,12 +1076,12 @@ impl App {
                 }
                 return;
             }
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
+            VK_RETURN => return self.pick_window(),
             VIRTUAL_KEY(0x31..=0x39) if !filter => {
                 let i = (k.0 - VK_1.0) as usize;
                 if i < self.st.switch.len() {
                     self.st.selected = i;
-                    self.key(keys::Key::SwitchDone);
+                    self.pick_window();
                 }
                 return;
             }

@@ -62,6 +62,19 @@ pub fn pixels(p: &Picture, w: u32, h: u32) -> Pixels {
         },
     }
 }
+/// The picture itself, with enough pixels to fill a `w`×`h` screen if it has them. A plain colour is one pixel.
+pub fn sharp(p: &Picture, w: u32, h: u32) -> Pixels {
+    let plain = |r: u8, g: u8, b: u8| Pixels { w: 1, h: 1, bgra: vec![b, g, r, 255] };
+    match p {
+        Picture::Colour(r, g, b) => plain(*r, *g, *b),
+        Picture::File(f) => {
+            let side = w.max(h) * 2;
+            // One of another shape than the screen would be too small.
+            let small = |i: &Pixels| i.w.max(i.h) == side && (i.w < w || i.h < h);
+            image::load(f, side).and_then(|i| if small(&i) { image::load(f, side * 2) } else { Ok(i) }).unwrap_or_else(|_| plain(20, 22, 30))
+        }
+    }
+}
 fn crop(i: &Pixels, w: u32, h: u32) -> Pixels {
     let k = (w as f32 / i.w as f32).max(h as f32 / i.h as f32);
     let (sw, sh) = ((w as f32 / k) as u32, (h as f32 / k) as u32);
@@ -114,4 +127,33 @@ pub fn choices(max: usize) -> Vec<String> {
     }
     out.truncate(max);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn there_is_always_something_to_show() {
+        let opaque = |p: &Pixels| p.w > 0 && p.h > 0 && p.bgra.len() == (p.w * p.h * 4) as usize && p.bgra.as_chunks::<4>().0.iter().all(|c| c[3] == 255);
+        let plain = sharp(&Picture::Colour(1, 2, 3), 64, 32);
+        assert!(opaque(&plain) && plain.bgra.starts_with(&[3, 2, 1, 255]));
+        let none = sharp(&Picture::File("nao-existe.png".into()), 64, 32);
+        assert!(opaque(&none) && none.bgra.starts_with(&[30, 22, 20, 255]));
+    }
+
+    #[test]
+    fn enough_pixels_for_the_screen_and_not_many_more() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let f = std::env::temp_dir().join(format!("smooth-wall-{}.png", std::process::id()));
+        for (w, h) in [(200u32, 50u32), (64, 32), (300, 900)] {
+            image::save_png(&f, &Pixels { w, h, bgra: [10, 20, 30, 255].repeat((w * h) as usize) }).unwrap();
+            let p = sharp(&Picture::File(f.to_string_lossy().into_owned()), 64, 32);
+            assert!(p.w >= 64 && p.h >= 32 || (p.w, p.h) == (w, h), "{w}x{h} became {}x{}", p.w, p.h);
+            assert!(p.w.max(p.h) <= 64 * 4, "{w}x{h} became {}x{}", p.w, p.h);
+        }
+        let _ = std::fs::remove_file(&f);
+    }
 }

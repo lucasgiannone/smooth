@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Cover, Flyer, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::config::{Edge, Island, Through};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -132,6 +132,15 @@ pub enum Slot {
     Bar(Island),
 }
 
+/// The windows on their way to the switcher, in it, or on their way back.
+struct View {
+    list: Vec<Flyer>,
+    /// They go back, and are there then.
+    until: Option<Instant>,
+}
+/// How long the wallpaper takes to cover the windows, and to uncover them.
+const COVER: Duration = Duration::from_millis(90);
+
 pub struct Overlay {
     pub m: Monitor,
     pub scale: f32,
@@ -140,6 +149,9 @@ pub struct Overlay {
     pub input: isize,
     gfx: Rc<Gfx>,
     _target: DesktopWindowTarget,
+    root: ContainerVisual,
+    cover: Option<Cover>,
+    view: Option<View>,
     /// The islands, and what opens above them.
     bars: ContainerVisual,
     panels: ContainerVisual,
@@ -206,6 +218,9 @@ impl Overlay {
             input,
             gfx: gfx.clone(),
             _target: target,
+            root,
+            cover: None,
+            view: None,
             bars,
             panels,
             touch,
@@ -273,6 +288,22 @@ impl Overlay {
         }
         self.target = None;
         Ok(())
+    }
+
+    /// What lies behind the windows when they are all shown.
+    pub fn paper(&mut self, picture: &Bitmap) {
+        let old = self.cover.take();
+        let made = Cover::new(&self.gfx, (self.m.w as f32, self.m.h as f32), picture).and_then(|c| {
+            self.root.Children()?.InsertAtBottom(c.visual())?;
+            Ok(c)
+        });
+        if let Some(c) = old {
+            let _ = self.root.Children().and_then(|k| k.Remove(c.visual()));
+        }
+        self.cover = made.ok();
+        if let (Some(c), true) = (&self.cover, self.view.as_ref().is_some_and(|v| v.until.is_none())) {
+            let _ = c.show(0.0, Duration::ZERO, Duration::ZERO);
+        }
     }
 
     /// Keep maximised windows off the bar.
@@ -376,6 +407,7 @@ impl Overlay {
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
             match &p.what {
+                What::Switcher => rect(0.0, 0.0, s.0, s.1),
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar.
@@ -400,7 +432,8 @@ impl Overlay {
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
-                    let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    // The titles are there when the windows get to them.
+                    let time = if p.what == What::Switcher { motion.popover() * 2 } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
                     *slot = Some(s);
                 }
@@ -413,7 +446,7 @@ impl Overlay {
             }
         }
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
-        if self.cargo.is_none() {
+        if self.cargo.is_none() && !self.windows(st, motion) {
             self.pictures(motion);
         }
         self.mask(st);
@@ -496,6 +529,44 @@ impl Overlay {
         let r = self.pop.as_ref()?.rect;
         let r = if st.cfg.bar.edge == Edge::Bottom { rect(r.x, r.y, r.w, self.ctx.h - r.y) } else { rect(r.x, 0.0, r.w, r.bottom()) };
         Some(px(r, self.scale).offset(self.m.x as f32, self.m.y as f32))
+    }
+    /// Send the windows to the switcher or back. Says whether the pictures are taken care of.
+    fn windows(&mut self, st: &State, motion: Motion) -> bool {
+        let motion = views::switcher::motion(st, motion);
+        if self.sheet.as_ref().is_some_and(|s| s.what == What::Switcher) {
+            let list = views::switcher::flyers(st, self.ctx, self.scale);
+            let fresh = self.view.as_ref().is_none_or(|v| v.until.is_some());
+            if !fresh && self.view.as_ref().is_some_and(|v| v.list == list) {
+                return true;
+            }
+            if self.view.is_none() {
+                self.thumbs.clear();
+            }
+            self.thumbs_at = None;
+            // The pictures first: when the wallpaper covers the windows they have to be there.
+            self.thumbs.fly(&list, motion.panel());
+            if let (true, Some(c)) = (fresh, &self.cover) {
+                let quick = if motion.reduced { Duration::ZERO } else { COVER };
+                let _ = c.show(st.cfg.overview.dim as f32 / 100.0, quick, motion.popover() * 2);
+            }
+            self.view = Some(View { list, until: None });
+            return true;
+        }
+        let Some(v) = &mut self.view else { return false };
+        if v.until.is_none() {
+            let now = Instant::now();
+            let landed = self.thumbs.back(st.switch_to, motion.sink());
+            let time = landed - now;
+            if let Some(c) = &self.cover {
+                let _ = c.hide(time, COVER);
+            }
+            // One that was minimised has no picture to turn into, so it comes up from under the others.
+            if st.switch_to.is_some_and(|h| !v.list.iter().any(|f| f.source == h)) {
+                self.thumbs.fade(time.saturating_sub(COVER), COVER.min(time));
+            }
+            v.until = Some(landed + if motion.reduced { Duration::ZERO } else { Duration::from_millis(30) });
+        }
+        self.wanted_pictures().is_empty()
     }
     /// Live pictures of windows belong to the compositor, not to our glass, so they are placed by hand.
     fn pictures(&mut self, motion: Motion) {
@@ -825,6 +896,18 @@ impl Overlay {
             }
             keep
         });
+        if let Some(t) = self.view.as_ref().and_then(|v| v.until) {
+            if now >= t {
+                self.view = None;
+                if self.wanted_pictures().is_empty() {
+                    self.thumbs.clear();
+                }
+            } else {
+                soon(Some(t));
+                // Nothing disappears while they are on their way.
+                self.hide_at = self.hide_at.map(|h| h.max(t));
+            }
+        }
         if self.thumbs_at.is_some_and(|t| now >= t) {
             self.thumbs_at = None;
             let list = self.wanted_pictures();

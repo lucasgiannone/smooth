@@ -139,6 +139,11 @@ impl Thumbs {
     /// not in the list goes. The first is on top.
     pub fn fly(&mut self, list: &[Flyer], on: Option<Spring>) {
         let now = Instant::now();
+        if let Some(t) = &self.tree {
+            unsafe {
+                let _ = t.host.SetEffect(None);
+            }
+        }
         let mut old = std::mem::take(&mut self.shown);
         // From the bottom to the top, as each new one lies on the others.
         for f in list.iter().rev() {
@@ -188,6 +193,22 @@ impl Thumbs {
         self.commit();
         // Within two pixels nobody sees the difference any more.
         now + on.map_or(Duration::ZERO, |s| Duration::from_secs_f32(s.settle((2.0 / far).min(0.5)) * 1.3))
+    }
+    /// All of them fade away together, after a while. `clear` brings the next ones back to full strength.
+    pub fn fade(&mut self, after: Duration, time: Duration) {
+        let Some(t) = &self.tree else { return };
+        let _ = unsafe {
+            (|| -> Result<()> {
+                let (e, a) = (t.dev.CreateEffectGroup()?, t.dev.CreateAnimation()?);
+                let (from, s) = (after.as_secs_f64(), time.as_secs_f32().max(0.001));
+                a.AddCubic(0.0, 1.0, 0.0, 0.0, 0.0)?;
+                a.AddCubic(from.max(0.001), 1.0, -1.0 / s, 0.0, 0.0)?;
+                a.End(from.max(0.001) + s as f64, 0.0)?;
+                e.SetOpacity(&a)?;
+                t.host.SetEffect(&e)
+            })()
+        };
+        self.commit();
     }
     fn commit(&self) {
         if let Some(t) = &self.tree {
@@ -249,6 +270,11 @@ impl Thumbs {
         }
         for p in std::mem::take(&mut self.shown) {
             self.drop_pic(p);
+        }
+        if let Some(t) = &self.tree {
+            unsafe {
+                let _ = t.host.SetEffect(None);
+            }
         }
         if let Some(t) = &self.tree {
             unsafe {

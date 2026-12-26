@@ -117,6 +117,10 @@ impl App {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
+            Act::Window(h) if self.panel() == Some(&What::Switcher) => {
+                self.st.selected = self.st.switch.iter().position(|x| *x == h).unwrap_or(self.st.selected);
+                self.pick_window();
+            }
             Act::Window(h) => {
                 self.close(false);
                 wins::activate(h);

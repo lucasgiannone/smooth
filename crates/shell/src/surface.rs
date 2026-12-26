@@ -798,6 +798,9 @@ impl Surface {
         if matches!(what, What::Menu(_)) {
             glass.over()?;
         }
+        if *what == What::Switcher {
+            glass.bare()?;
+        }
         glass.style(style, &cx.st.pal)?;
         glass.body(body(cx, what), Duration::ZERO)?;
         glass.set_anchor(anchor.0, anchor.1)?;

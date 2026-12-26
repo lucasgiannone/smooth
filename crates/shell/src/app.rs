@@ -426,6 +426,7 @@ impl App {
         // The graphics device can be taken away at any time: a driver update, a crash, sleep.
         if failed && self.gfx.recover() {
             self.restyle();
+            self.wallpaper();
             for s in &mut self.screens {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
@@ -1051,6 +1052,14 @@ impl App {
                 }
                 self.dirty |= topic::WALL;
             }
+            Msg::Papers(v) => {
+                for (id, p) in v {
+                    let b = Bitmap::new(p.w, p.h, p.bgra);
+                    if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == id) {
+                        s.paper(&b);
+                    }
+                }
+            }
             Msg::Wallpapers(v) => {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
@@ -1106,7 +1115,11 @@ impl App {
         self.dirty = topic::ALL;
     }
     pub fn wallpaper(&self) {
-        let v = if self.wallpaper_glass() { self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect() } else { vec![] };
+        let all: Vec<_> = self.screens.iter().map(|s| (s.m.id, s.m.x, s.m.y, s.m.w, s.m.h)).collect();
+        if self.st.cfg.general.alt_tab {
+            jobs::papers(&self.link, all.clone());
+        }
+        let v = if self.wallpaper_glass() { all } else { vec![] };
         let main = self.screens.first().map_or((0, 0), |s| (s.m.x + s.m.w / 2, s.m.y + s.m.h / 2));
         jobs::wallpaper(&self.link, main, v);
     }
@@ -1145,6 +1158,7 @@ impl App {
         if same {
             if self.gfx.recover() {
                 self.restyle();
+                self.wallpaper();
             }
             return;
         }
@@ -1932,6 +1946,9 @@ impl App {
             let g = &c.general;
             (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
         };
+        if now.general.alt_tab && !was.general.alt_tab {
+            self.wallpaper();
+        }
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
