@@ -9,7 +9,7 @@ use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held, Touch};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
-use smooth_core::config::{Edge, Island};
+use smooth_core::config::{Edge, Island, Through};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
@@ -80,6 +80,9 @@ pub struct Scene {
     pub middle: bool,
     pub news: bool,
 }
+/// How much is left of a notification that is only there to be looked at.
+const FAINT: f32 = 0.5;
+
 impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
@@ -94,6 +97,14 @@ impl Side {
             Side::Here => true,
             Side::Pill => i == Island::Pill,
             Side::Panel | Side::Gone => false,
+        }
+    }
+    /// While the whole bar is there the pill has a place of its own. Alone, it is over something else.
+    fn lets_through(self, t: Through) -> bool {
+        match t {
+            Through::Never => false,
+            Through::Covered => self != Side::Here,
+            Through::Always => true,
         }
     }
 }
@@ -502,7 +513,11 @@ impl Overlay {
         [&self.sheet, &self.pop, &self.cargo].into_iter().flatten().flat_map(|s| s.page.out.thumbs.iter().map(move |(h, r)| (*h, px(r.offset(s.rect.x, s.rect.y), k)))).collect()
     }
 
-    /// Take clicks exactly where there is glass.
+    /// Is the pill showing a notification that clicks should not end up on?
+    pub fn lets_through(&self, st: &State) -> bool {
+        st.pill() == Pill::Toast && self.side.lets_through(st.cfg.alerts.click_through)
+    }
+    /// Take clicks exactly where there is glass, except on a notification that lets them through.
     fn mask(&mut self, st: &State) {
         let k = self.scale;
         let mut v: Vec<_> = vec![];
@@ -512,12 +527,22 @@ impl Overlay {
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }
-        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
+        let ghost = self.lets_through(st);
+        // An open panel is the pill as well, but one that was asked for.
+        let through = |b: &(Island, Surface)| ghost && matches!(b.1.what, What::Island(Island::Pill));
+        // One that is on its way out stays as it was.
+        if self.side.shows(Island::Pill) {
+            let to = if self.bar.iter().any(through) { FAINT } else { 1.0 };
+            for c in self.carriers.iter().filter(|c| c.0 == Island::Pill) {
+                let _ = c.1.faint(to, Duration::from_millis(150));
+            }
+        }
+        let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_)) && !through(b)).map(|b| b.1.rect).collect();
         for r in resting {
             let r = px(self.to_the_edge(st, r), k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0) && !through(b)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
@@ -857,5 +882,7 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+        let through = |t| [Side::Here, Side::Pill].map(|s| s.lets_through(t));
+        assert_eq!([Through::Never, Through::Covered, Through::Always].map(through), [[false, false], [false, true], [true, true]]);
     }
 }

@@ -24,6 +24,9 @@ pub struct Away {
 /// happens inside, so neither has to know about the other.
 pub struct Carrier {
     pub visual: ContainerVisual,
+    /// What moves, comes and goes.
+    body: ContainerVisual,
+    faint: Cell<f32>,
     /// From when on nothing of it can be seen.
     gone: Cell<Option<Instant>>,
 }
@@ -31,32 +34,41 @@ pub struct Carrier {
 impl Carrier {
     pub fn new(gfx: &Gfx, glass: &Glass) -> Result<Carrier> {
         let visual = gfx.compositor.CreateContainerVisual()?;
-        visual.Children()?.InsertAtTop(&glass.root)?;
-        glass.rest(&visual.cast()?)?;
-        Ok(Carrier { visual, gone: Cell::new(None) })
+        let body = gfx.compositor.CreateContainerVisual()?;
+        visual.Children()?.InsertAtTop(&body)?;
+        body.Children()?.InsertAtTop(&glass.root)?;
+        glass.rest(&body.cast()?)?;
+        Ok(Carrier { visual, body, gone: Cell::new(None), faint: Cell::new(1.0) })
+    }
+    /// Let what is behind it shine through, whether it moves or not. 1 is as usual.
+    pub fn faint(&self, to: f32, time: Duration) -> Result<()> {
+        if self.faint.replace(to) == to {
+            return Ok(());
+        }
+        fade(&self.visual, None, to, time, Duration::ZERO)
     }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
         self.gone.set(Some(Instant::now()));
-        fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
+        fade(&self.body, None, 0.0, Duration::ZERO, Duration::ZERO)
     }
     /// Come from there to where it belongs. If it has not quite left yet, it just turns around.
     pub fn enter(&self, from: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         let hidden = self.gone.take().is_some_and(|t| Instant::now() >= t);
         let start = |v| hidden.then_some(v);
         let after = if hidden { after } else { Duration::ZERO };
-        go(&self.visual, h!("Offset.X"), start(from.x), 0.0, on, after)?;
-        go(&self.visual, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
-        scale(&self.visual, start(from.scale), 1.0, on, after)?;
-        fade(&self.visual, start(0.0), 1.0, time, after)
+        go(&self.body, h!("Offset.X"), start(from.x), 0.0, on, after)?;
+        go(&self.body, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
+        scale(&self.body, start(from.scale), 1.0, on, after)?;
+        fade(&self.body, start(0.0), 1.0, time, after)
     }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));
-        go(&self.visual, h!("Offset.X"), None, to.x, on, after)?;
-        go(&self.visual, h!("Offset.Y"), None, to.y, on, after)?;
-        scale(&self.visual, None, to.scale, on, after)?;
-        fade(&self.visual, None, 0.0, time, after)
+        go(&self.body, h!("Offset.X"), None, to.x, on, after)?;
+        go(&self.body, h!("Offset.Y"), None, to.y, on, after)?;
+        scale(&self.body, None, to.scale, on, after)?;
+        fade(&self.body, None, 0.0, time, after)
     }
 }
 

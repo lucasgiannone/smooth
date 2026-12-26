@@ -21,6 +21,11 @@ choice!(
     Hide { Never, Covered, Always }
 );
 choice!(
+    /// When clicks on a notification in the pill go to what is behind it: while the pill is over a window or something
+    /// full screen, or always.
+    Through { Never, Covered, Always }
+);
+choice!(
     /// Which limit of an account stands for all of them.
     Number { Fullest, Session, Week }
 );
@@ -208,6 +213,9 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
+    pub click_through: Through,
+    /// Show them over games and videos too.
+    pub full_screen: bool,
     pub codes: bool,
     pub seconds: u32,
     pub agents: Agents,
@@ -223,7 +231,7 @@ pub struct Games {
     pub exes: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
@@ -315,17 +323,12 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, click_through: Through::Never, full_screen: false, codes: false, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
     fn default() -> Self {
         Self { step_aside: true, exes: vec![] }
-    }
-}
-impl Default for Feeds {
-    fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: false }
     }
 }
 
