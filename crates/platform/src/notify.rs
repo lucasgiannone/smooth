@@ -117,6 +117,16 @@ fn ask(n: &UserNotification) -> Result<Note> {
     })
 }
 
+/// One by one: `ClearNotifications` leaves them where they are when the caller is not a packaged app.
+fn clear(l: &UserNotificationListener, which: impl Fn(&UserNotification) -> bool) -> Result<()> {
+    for n in l.GetNotificationsAsync(NotificationKinds::Toast)?.join()? {
+        if which(&n) {
+            let _ = l.RemoveNotification(n.Id()?);
+        }
+    }
+    Ok(())
+}
+
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     crate::util::thread("notifications", move || {
@@ -137,7 +147,9 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                     let _ = l.RemoveNotification(id);
                 }
                 Ok(Cmd::Clear) => {
-                    let _ = l.ClearNotifications();
+                    let _ = clear(&l, |_| true);
+                    // They take a moment to go. A look right now would bring some of them back.
+                    continue;
                 }
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
@@ -175,4 +187,25 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "needs notifications titled \"Teste do Smooth\" in Windows"]
+    fn cleared_ones_are_gone_from_windows() {
+        let l = UserNotificationListener::Current().unwrap();
+        let ours = |n: &UserNotification| ask(n).is_ok_and(|n| n.title == "Teste do Smooth");
+        let count = || {
+            let all: Vec<_> = l.GetNotificationsAsync(NotificationKinds::Toast).unwrap().join().unwrap().into_iter().collect();
+            (all.len(), all.iter().filter(|n| ours(n)).count())
+        };
+        let (all, mine) = count();
+        assert!(mine > 0);
+        clear(&l, ours).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(count(), (all - mine, 0));
+    }
 }
