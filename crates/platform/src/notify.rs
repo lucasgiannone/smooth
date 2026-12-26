@@ -5,9 +5,11 @@ use smooth_core::toast::{face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
+use windows::Win32::System::Com::*;
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -36,6 +38,31 @@ pub enum Cmd {
     Look,
     Remove(u32),
     Clear,
+}
+
+/// "Do not disturb" of Windows, as the user has set it. What Windows turns on by itself, during a
+/// game for example, does not count: the pill does not get in the way there.
+pub static QUIET: AtomicBool = AtomicBool::new(false);
+
+#[interface("6bff4732-81ec-4ffb-ae67-b6c1bc29631f")]
+unsafe trait IQuietHoursSettings: IUnknown {
+    fn user_selected_profile(&self, out: *mut PWSTR) -> HRESULT;
+}
+const QUIET_HOURS: GUID = GUID::from_u128(0xf53321fa_34f8_4b7f_b9a3_361877cb94cf);
+
+/// `None` when Windows does not say.
+fn quiet_hours() -> Option<bool> {
+    unsafe {
+        let q: IQuietHoursSettings = CoCreateInstance(&QUIET_HOURS, None, CLSCTX_ALL).ok()?;
+        let mut p = PWSTR::null();
+        q.user_selected_profile(&mut p).ok().ok()?;
+        if p.is_null() {
+            return None;
+        }
+        let name = p.to_string();
+        CoTaskMemFree(Some(p.0 as _));
+        Some(!name.ok()?.ends_with(".Unrestricted"))
+    }
 }
 
 /// Read them from the list that Windows itself keeps. The official way to the words of a notification brings
@@ -115,6 +142,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
             }
+            QUIET.store(quiet_hours().unwrap_or(false), Relaxed);
             if !allowed(l.GetAccessStatus()) {
                 continue;
             }

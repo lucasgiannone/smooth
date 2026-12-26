@@ -1201,6 +1201,7 @@ impl App {
             self.st.tray.clear();
         }
         self.reserve();
+        self.banners();
     }
     /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
     fn reserve(&mut self) {
@@ -1635,10 +1636,17 @@ impl App {
                 }
             }
         }
+        self.banners();
         self.dirty |= topic::NOTES;
     }
+    /// What the pill shows, Windows does not have to show as well.
+    fn banners(&self) {
+        if !self.run.trial {
+            wins::hide_banners(self.st.cfg.alerts.in_pill && !self.st.notes_denied);
+        }
+    }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || notify::QUIET.load(Relaxed) || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2002,6 +2010,7 @@ impl App {
         tray::stop();
         self.screens.clear();
         if !self.run.trial {
+            wins::hide_banners(false);
             taskbar::give_back(Duration::from_secs(2));
         }
     }

@@ -445,6 +445,50 @@ thread_local! {
     static SHOWN: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
+static NO_BANNERS: AtomicBool = AtomicBool::new(false);
+
+/// The window Windows shows its own notifications in. It belongs to the same program as the
+/// notification centre, so only the title tells them apart.
+// ponytail: English and Portuguese titles only; in another language the banner just stays visible.
+fn is_banner(h: HWND) -> bool {
+    if class(h) != "Windows.UI.Core.CoreWindow" || !matches!(title(id(h)).as_str(), "New notification" | "Nova notificação") {
+        return false;
+    }
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    process_path(pid).is_some_and(|p| p.to_lowercase().ends_with("\\shellexperiencehost.exe"))
+}
+/// Invisible and out of the way of clicks, or as Windows made it. Windows still plays the sound.
+fn veil(h: HWND, on: bool) {
+    unsafe {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+        let ours = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+        if on {
+            SetWindowLongW(h, GWL_EXSTYLE, (ex | ours).0 as i32);
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 0, LWA_ALPHA);
+            return;
+        }
+        let mut alpha = 255;
+        let known = GetLayeredWindowAttributes(h, None, Some(&mut alpha), None).is_ok();
+        // Leave alone what somebody else has set.
+        if known && alpha == 0 {
+            let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA);
+            SetWindowLongW(h, GWL_EXSTYLE, (ex & !ours).0 as i32);
+        }
+    }
+}
+/// Hide the notifications Windows shows itself, or bring them back. Works from any process.
+pub fn hide_banners(on: bool) {
+    NO_BANNERS.store(on, Relaxed);
+    let mut after = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, after, w!("Windows.UI.Core.CoreWindow"), None) } {
+        if is_banner(h) {
+            veil(h, on);
+        }
+        after = Some(h);
+    }
+}
+
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
 pub fn watch(post: Post<Change>) {
     unsafe extern "system" fn hook(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
@@ -466,6 +510,7 @@ pub fn watch(post: Post<Change>) {
                 MOVED.set(Some(now));
                 Change::Moved
             }
+            EVENT_OBJECT_SHOW | EVENT_OBJECT_UNCLOAKED if NO_BANNERS.load(Relaxed) && is_banner(h) => return veil(h, true),
             EVENT_OBJECT_SHOW => {
                 if !matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                     return;
