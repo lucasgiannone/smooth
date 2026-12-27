@@ -157,7 +157,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     wide(ui, row[1], if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
     a.cut_top(12.0);
     if let Some(s) = brightness(st, ui.ctx) {
-        ui.slider(a.cut_top(38.0), s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
+        let r = a.cut_top(38.0);
+        ui.slider(r, s.level, Some(g::SUN), tr("Brightness"), Slide::Brightness(s.monitor));
+        // Left of this the screen is at its least, and a veil darkens it.
+        let low = smooth_platform::power::LOW;
+        ui.p.circle(r.x + r.h / 2.0 + (r.w - r.h) * low, r.cy(), 2.0, if s.level >= low { ui.c.on_accent } else { ui.c.dim });
         a.cut_top(10.0);
     }
     ui.slider(a.cut_top(38.0), if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);

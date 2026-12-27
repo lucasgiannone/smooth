@@ -20,6 +20,7 @@ pub mod tabs;
 pub mod taskbar;
 pub mod tray;
 pub mod util;
+pub mod veil;
 pub mod wallpaper;
 pub mod web;
 pub mod wins;

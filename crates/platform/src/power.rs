@@ -1,5 +1,6 @@
 //! Battery, power modes and plans, screen brightness.
 use crate::Post;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use windows::core::*;
@@ -104,7 +105,25 @@ pub fn set_plan(id: u128) -> bool {
     unsafe { PowerSetActiveScheme(None, Some(&GUID::from_u128(id))).is_ok() }
 }
 
-/// One screen whose brightness can be changed, 0–1.
+/// The part of the slider below the least a screen can do itself: there a black veil darkens it further.
+pub const LOW: f32 = 0.25;
+/// Never all black, or the way back could not be seen.
+const DARKEST: f32 = 0.8;
+/// What a place on the slider asks of the screen, and of the veil.
+fn split(place: f32) -> (f32, f32) {
+    let p = place.clamp(0.0, 1.0);
+    (((p - LOW) / (1.0 - LOW)).max(0.0), DARKEST * (1.0 - p / LOW).max(0.0))
+}
+/// Where the slider stands with the screen at `light` under a veil.
+fn place(light: f32, veil: f32) -> f32 {
+    if veil > 0.0 {
+        LOW * (1.0 - veil / DARKEST)
+    } else {
+        LOW + (1.0 - LOW) * light
+    }
+}
+
+/// One screen whose brightness can be changed: a place on the slider, 0–1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Screen {
     pub monitor: isize,
@@ -304,6 +323,8 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
     let (tx, rx) = channel::<Cmd>();
     crate::util::thread("brightness", move || {
         let mut screens: Vec<Screen> = vec![];
+        // By name: a screen that was away comes back with another number.
+        let mut veils: HashMap<String, f32> = HashMap::new();
         let own = |all: &[crate::util::Monitor]| own_panel(all, built_in_names().as_deref());
         while let Ok(first) = rx.recv() {
             // A dragged slider sends many values; only the last one for each screen matters.
@@ -317,20 +338,27 @@ pub fn brightness(post: Post<Vec<Screen>>) -> Sender<Cmd> {
                     }
                 }
             }
-            let mine = if set.is_empty() { None } else { own(&crate::util::monitors()) };
+            let all = crate::util::monitors();
+            let mine = own(&all);
             for (m, v) in set {
-                if level(m, mine, Some(v)).is_some() {
-                    if let Some(s) = screens.iter_mut().find(|s| s.monitor == m) {
-                        s.level = v;
+                let Some(s) = screens.iter_mut().find(|s| s.monitor == m) else { continue };
+                let (light, veil) = split(v);
+                // The screen itself is asked only when there is something to change: that is slow.
+                if veil > 0.0 && s.level <= LOW || level(m, mine, Some(light)).is_some() {
+                    s.level = v;
+                    if let Some(a) = all.iter().find(|a| a.id == m) {
+                        veils.insert(a.name.clone(), veil);
                     }
                 }
             }
             if look {
-                let all = crate::util::monitors();
-                let mine = own(&all);
-                screens = all.iter().filter_map(|m| level(m.id, mine, None).map(|level| Screen { monitor: m.id, level })).collect();
+                let veil = |m: &crate::util::Monitor| veils.get(&m.name).copied().unwrap_or(0.0);
+                screens = all.iter().filter_map(|m| level(m.id, mine, None).map(|light| Screen { monitor: m.id, level: place(light, veil(m)) })).collect();
                 post(screens.clone());
             }
+            // Only where there is a slider to take the veil away again.
+            let dark = |s: &Screen| Some((all.iter().find(|m| m.id == s.monitor)?.clone(), split(s.level).1)).filter(|d| d.1 > 0.0);
+            crate::veil::show(screens.iter().filter_map(dark).collect());
         }
     });
     tx
@@ -349,6 +377,21 @@ mod tests {
         assert_eq!(own_panel(&desk, Some(&[])), None, "lid shut, or a desktop computer");
         assert_eq!(own_panel(&desk, None), Some(1));
         assert_eq!(own_panel(&desk[1..], None), Some(2));
+    }
+    #[test]
+    fn below_its_least_a_screen_gets_a_veil_that_is_never_all_black() {
+        let near = |a: (f32, f32), b: (f32, f32)| (a.0 - b.0).abs() < 1e-4 && (a.1 - b.1).abs() < 1e-4;
+        assert!(near(split(1.0), (1.0, 0.0)));
+        assert!(near(split(LOW), (0.0, 0.0)), "the least of the screen itself, and no veil yet");
+        assert!(near(split(LOW / 2.0), (0.0, 0.4)));
+        assert!(near(split(0.0), (0.0, 0.8)));
+        assert!(near(split(-1.0), (0.0, 0.8)) && near(split(2.0), (1.0, 0.0)));
+        for n in 0..=100 {
+            let p = n as f32 / 100.0;
+            let (light, veil) = split(p);
+            assert!((place(light, veil) - p).abs() < 1e-4, "{p}");
+        }
+        assert_eq!(place(0.3, 0.8), 0.0, "turned up by its own buttons, the veil is still what the slider shows");
     }
     #[test]
     fn brightness_of_an_hdr_screen_is_that_of_the_windows_slider() {
