@@ -52,6 +52,16 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
 const NOTCH: f32 = 92.0;
 
+/// Where a slider the wheel may turn stands. A song or a setting is too easily changed by accident.
+fn level(st: &State, s: &Slide) -> Option<f32> {
+    match s {
+        Slide::Volume => Some(st.sound.volume),
+        Slide::App(exe) => st.sound.sessions.iter().find(|x| x.exe == *exe).map(|x| x.volume),
+        Slide::Brightness(m) => st.screens.iter().find(|x| x.monitor == *m).map(|x| x.level),
+        Slide::Seek | Slide::Tint => None,
+    }
+}
+
 /// What keeps the view of all windows open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hold {
@@ -635,25 +645,42 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
         let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Status)));
         if bar {
-            // Fine wheels send many small steps.
-            self.turned += delta;
-            let steps = self.turned / 60;
+            let steps = self.steps(delta);
             if steps != 0 {
-                self.turned -= steps * 60;
                 self.volume(steps);
             }
             return;
         }
-        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+        let scrolled = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
             let what = s.what.clone();
             s.page.scroll(cx, &what, -delta as f32 / 120.0 * NOTCH)
         });
+        // A list that scrolls comes first, or passing over a slider would change it.
+        if !matches!(scrolled, Some(Ok(true))) {
+            if let Some(Act::Slide(s)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, _)| s.act.clone()) {
+                if let Some(v) = level(&self.st, &s) {
+                    match (self.steps(delta), &s) {
+                        (0, _) => {}
+                        (k, Slide::Volume) => self.volume(k),
+                        (k, _) => self.slide_to(&s, (v + k as f32 / 100.0).clamp(0.0, 1.0)),
+                    }
+                }
+                return;
+            }
+        }
         self.hover = None;
         self.point(n, Some((x, y)));
         self.point_clip();
+    }
+    /// Hundredths to change by. Fine wheels send many small steps.
+    fn steps(&mut self, delta: i32) -> i32 {
+        self.turned += delta;
+        let steps = self.turned / 60;
+        self.turned -= steps * 60;
+        steps
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -1353,6 +1380,18 @@ mod tests {
         assert_eq!(sync(&[1, 2, 3], &[1, 2], 2), (vec![1, 2], 1), "or on the last one");
         assert_eq!(sync(&[1, 2, 3], &[4, 3, 2, 1], 2), (vec![1, 2, 3, 4], 2), "new ones go to the end");
         assert_eq!(sync(&[1], &[], 0), (vec![], 0));
+    }
+
+    #[test]
+    fn the_wheel_turns_levels_and_never_a_song() {
+        let look = util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false };
+        let mut st = State::new(Default::default(), look);
+        st.screens = vec![smooth_platform::power::Screen { monitor: 7, level: 0.5 }];
+        st.sound.sessions = vec![audio::Session { exe: "a".into(), volume: 0.8, muted: true, playing: true }];
+        assert_eq!(level(&st, &Slide::Brightness(7)), Some(0.5));
+        assert_eq!(level(&st, &Slide::Brightness(8)), None, "that screen is gone");
+        assert_eq!(level(&st, &Slide::App("a".into())), Some(0.8), "muted, and it goes on from where it was");
+        assert_eq!((level(&st, &Slide::Seek), level(&st, &Slide::Tint)), (None, None));
     }
 
     #[test]
