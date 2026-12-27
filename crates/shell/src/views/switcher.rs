@@ -172,7 +172,7 @@ pub fn draw(ui: &mut Ui) {
         } else if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
-        ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        ui.text(&win.title, t, 12.0, 400, if on { c.text } else { c.dim });
         if win.minimized {
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
         } else {
