@@ -911,7 +911,12 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
-            Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
+            Msg::Windows(wins::Change::Foreground) => {
+                self.tray_foreground(false);
+                if self.game {
+                    self.after(Tick::Windows, 40);
+                }
+            }
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
                 if !self.run.trial {
@@ -1228,7 +1233,7 @@ impl App {
         // The list of Windows does the job when ours has nothing to show.
         let clips = g.clips_key && self.st.cfg.feeds.clipboard;
         keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        if on && (g.win_key || g.alt_tab || g.media_keys || clips) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1339,9 +1344,13 @@ impl App {
         }
     }
 
-    /// Step aside on screens where something covers everything; let go of the keys during games.
+    /// Step aside on screens where something covers everything, and entirely during games. The keys stay ours.
     pub fn look_around(&mut self) {
-        let front = wins::foreground();
+        let mut front = wins::foreground();
+        // A panel of ours has the keyboard, but the game it was opened over goes on.
+        if self.game && self.shown.panel.is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == front) {
+            front = self.before;
+        }
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
@@ -1364,9 +1373,6 @@ impl App {
             self.game = game;
             if game {
                 self.close(false);
-                keys::stop();
-            } else {
-                self.take_over();
             }
             for s in &self.screens {
                 s.vanish(game);
@@ -1540,8 +1546,12 @@ impl App {
         if what != What::Switcher {
             self.forget_switch();
         }
-        if (what != What::Switcher || self.hold == Hold::Open) && !self.run.hands_off {
+        // A game keeps the pointer to itself until it is no longer in front.
+        if (what != What::Switcher || self.hold == Hold::Open || self.game) && !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
+                if self.game {
+                    win::visible(h, true);
+                }
                 let front = wins::foreground();
                 if front != h {
                     if !self.screens.iter().any(|s| s.input == front) {
@@ -1644,6 +1654,11 @@ impl App {
             }
         }
         self.before = 0;
+        if self.game {
+            if let Some(s) = self.screen(p.monitor) {
+                s.vanish(true);
+            }
+        }
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
